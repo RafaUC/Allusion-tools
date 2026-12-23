@@ -1,0 +1,10 @@
+{
+  "name": "@allusion-tools/core",
+  "version": "0.1.0",
+  "description": "Shared Allusion database, protocol and tool library",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@allusion-tools/cli",
+  "version": "0.1.0",
+  "description": "Command-line interface for Allusion tools",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@allusion-tools/core": "workspace:*"
+  }
+}

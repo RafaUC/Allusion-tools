@@ -1,0 +1,23 @@
+{
+  "name": "allusion-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone tools for Allusion",
+  "license": "GPL-3.0-only",
+  "packageManager": "pnpm@12.23.0",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.23.0",
+      "onFail": "error"
+    }
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=12.23.0 <13",
+    "npm": "<0.0.0",
+    "yarn": "<0.0.0"
+  },
+  "scripts": {
+  }
+}
