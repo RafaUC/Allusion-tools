@@ -6,5 +6,49 @@
   "type": "module",
   "engines": {
     "node": ">=22"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "kysely": "^0.28.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^25.9.3",
+    "typescript": "^6.0.3"
+  },
+  "allusion": {
+    "upstreamRepository": "https://github.com/RafaUC/Allusion",
+    "upstreamBranch": "feature/write-grant",
+    "upstreamCommit": "39191d0769f1f682f1cae2d91f95696081c37a4a",
+    "supportedAppVersions": [
+      "1.14.0-ruc"
+    ],
+    "schemaMigrations": [
+      "000_initial",
+      "001_migrateJSON",
+      "002_files_add_generated_directory_path",
+      "003_tag_palettes",
+      "004_write_grant"
+    ],
+    "writeProtocolVersions": [
+      1
+    ]
   }
 }
