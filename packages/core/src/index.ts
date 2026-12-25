@@ -1,4 +1,11 @@
 // Public entry point for @allusion-tools/core.
 
-export { resolveCoreConfig } from './config/coreConfig.ts';
-export type { AllusionInstallationLayout, CoreConfig, CoreConfigInput } from './config/coreConfig.ts';
+export { AllusionProfiles, resolveCoreConfig } from './config/coreConfig.ts';
+export type {
+  AllusionProfile,
+  CoreConfig,
+  CoreConfigInput,
+  CoreConfigLayout,
+  CoreConfigPathSource,
+  CoreConfigReadOnlySource,
+} from './config/coreConfig.ts';

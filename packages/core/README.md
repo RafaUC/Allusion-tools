@@ -36,16 +36,47 @@ with a path under the session temp directory.
 
 ## Configuration
 
-`resolveCoreConfig({ installationDir })` resolves which Allusion database core should open:
+`resolveCoreConfig(input)` chooses the Allusion database and read-only flag. All options are
+optional; the result contains `dbPath`, `layout`, `profile`, `readOnly`, `dbPathSource` and
+`readOnlySource`.
 
-- A directory that directly contains `db/Allusion.sqlite` (installed user-data directory such as
-  `%APPDATA%/Allusion` or `%APPDATA%/AllusionDev`, or a portable data directory) resolves with
-  layout `direct`.
-- A portable distribution directory that contains `Allusion/db/Allusion.sqlite` resolves with
-  layout `portable`.
+### Precedence
 
-No environment variables or default installation paths are guessed yet; pass the installation
-directory explicitly.
+Database path, highest priority first:
+
+1. `input.dbPath` — explicit SQLite file.
+2. `input.installationDir` — direct (`<dir>/db/Allusion.sqlite`) or portable
+   (`<dir>/Allusion/db/Allusion.sqlite`) layout.
+3. `ALLUSION_TOOLS_DB_PATH` — explicit SQLite file.
+4. `ALLUSION_TOOLS_INSTALLATION_DIR` — installation directory (direct or portable layout).
+5. Profile database: `input.profile`, else `ALLUSION_TOOLS_PROFILE`, else `prod`.
+
+Read-only flag, highest priority first:
+
+1. `input.readOnly` (boolean).
+2. `ALLUSION_TOOLS_READ_ONLY` (`1/true/yes/on` or `0/false/no/off`, case-insensitive).
+3. Default `false`.
+
+Explicit `dbPath`, `installationDir` and `profile` options are mutually exclusive; combining them
+fails with `config: conflicting-options: <names>`. Environment values are used only when no
+higher-priority source applies. There are no legacy environment aliases.
+
+### Profiles
+
+- `prod` (default) uses the `Allusion` app-data directory.
+- `dev` uses `AllusionDev`; this directory name is the only difference from `prod`.
+- App-data roots: Windows `%APPDATA%` (fallback `<home>/AppData/Roaming`), macOS
+  `<home>/Library/Application Support`, Linux `$XDG_CONFIG_HOME` (fallback `<home>/.config`).
+- Database path is `<appData>/<Allusion|AllusionDev>/db/Allusion.sqlite`.
+- A missing `prod` database does not fall back to `dev`.
+
+Relative paths resolve against the working directory, `~` expands to the home directory, and the
+resolved database must be an existing regular file. The resolver only reads filesystem metadata and
+never creates or writes files. Errors are short and grouped by code, for example
+`config: database-not-found: <path>` or `config: invalid-boolean: ALLUSION_TOOLS_READ_ONLY=maybe`.
+
+The resolved configuration is logged to stderr as a single `[core-config] {...}` line for
+debugging, keeping stdout clean for CLI/MCP consumers.
 
 ## Upstream baseline
 
