@@ -298,6 +298,222 @@ test('resolves read-only from option, environment or default', () => {
   });
 });
 
+test('loads pre-fallback values from an cwd config file and logs it', () => {
+  withTempDirectory((directory) => {
+    const dbPath = createDatabaseFile(directory);
+    const configFile = path.join(directory, 'allusion-tools.conf');
+    fs.writeFileSync(
+      configFile,
+      ['# comment', '', `ALLUSION_TOOLS_DB_PATH = ${dbPath}`, 'ALLUSION_TOOLS_READ_ONLY = yes'].join(
+        '\n',
+      ),
+    );
+
+    const { config, logs } = resolveWithLog({
+      cwd: directory,
+      workspaceRoot: null,
+      env: {},
+      platform: 'win32',
+      homeDir: directory,
+    });
+
+    assert.equal(config.dbPath, dbPath);
+    assert.equal(config.layout, 'explicit');
+    assert.equal(config.dbPathSource, 'file:ALLUSION_TOOLS_DB_PATH');
+    assert.equal(config.readOnly, true);
+    assert.equal(config.readOnlySource, 'file:ALLUSION_TOOLS_READ_ONLY');
+    assert.equal(config.configFile, configFile);
+    const logged = JSON.parse(logs[0].slice('[core-config] '.length));
+    assert.equal(logged.configFile, configFile);
+  });
+});
+
+test('resolves relative paths from a config file against the config file directory', () => {
+  withTempDirectory((directory) => {
+    const projectDirectory = path.join(directory, 'project');
+    fs.mkdirSync(projectDirectory, { recursive: true });
+    const dbPath = createDatabaseFile(projectDirectory, 'install', 'db');
+    const configFile = path.join(projectDirectory, 'allusion-tools.conf');
+    fs.writeFileSync(configFile, 'ALLUSION_TOOLS_INSTALLATION_DIR = install\n');
+
+    const { config } = resolveWithLog({
+      cwd: projectDirectory,
+      workspaceRoot: null,
+      env: {},
+      platform: 'win32',
+      homeDir: directory,
+    });
+
+    assert.equal(config.dbPath, dbPath);
+    assert.equal(config.layout, 'direct');
+    assert.equal(config.dbPathSource, 'file:ALLUSION_TOOLS_INSTALLATION_DIR');
+    assert.equal(config.configFile, configFile);
+  });
+});
+
+test('prefers cwd config over monorepo root config and falls back to the root', () => {
+  withTempDirectory((directory) => {
+    const workspaceRoot = path.join(directory, 'workspace');
+    const cwdWithConfig = path.join(directory, 'cwd-with-config');
+    const cwdWithoutConfig = path.join(directory, 'cwd-without-config');
+    fs.mkdirSync(workspaceRoot, { recursive: true });
+    fs.mkdirSync(cwdWithConfig, { recursive: true });
+    fs.mkdirSync(cwdWithoutConfig, { recursive: true });
+
+    const rootDbPath = createDatabaseFile(workspaceRoot, 'root-db');
+    const cwdDbPath = createDatabaseFile(cwdWithConfig, 'cwd-db');
+    const rootConfig = path.join(workspaceRoot, 'allusion-tools.conf');
+    const cwdConfig = path.join(cwdWithConfig, 'allusion-tools.conf');
+    fs.writeFileSync(rootConfig, `ALLUSION_TOOLS_DB_PATH=${rootDbPath}\n`);
+    fs.writeFileSync(cwdConfig, `ALLUSION_TOOLS_DB_PATH=${cwdDbPath}\n`);
+
+    const fromCwd = resolveWithLog({
+      cwd: cwdWithConfig,
+      workspaceRoot,
+      env: {},
+      platform: 'win32',
+      homeDir: directory,
+    }).config;
+    assert.equal(fromCwd.dbPath, cwdDbPath);
+    assert.equal(fromCwd.configFile, cwdConfig);
+
+    const fromWorkspace = resolveWithLog({
+      cwd: cwdWithoutConfig,
+      workspaceRoot,
+      env: {},
+      platform: 'win32',
+      homeDir: directory,
+    }).config;
+    assert.equal(fromWorkspace.dbPath, rootDbPath);
+    assert.equal(fromWorkspace.configFile, rootConfig);
+  });
+});
+
+test('resolves a profile from the config file and comment-only files configure nothing', () => {
+  withTempDirectory((directory) => {
+    const appData = path.join(directory, 'AppData', 'Roaming');
+    const devDbPath = createDatabaseFile(appData, 'AllusionDev', 'db');
+    const prodDbPath = createDatabaseFile(appData, 'Allusion', 'db');
+    const configDirectory = path.join(directory, 'config-cwd');
+    fs.mkdirSync(configDirectory, { recursive: true });
+    const configFile = path.join(configDirectory, 'allusion-tools.conf');
+
+    fs.writeFileSync(configFile, 'ALLUSION_TOOLS_PROFILE=dev\n');
+    const devConfig = resolveWithLog({
+      cwd: configDirectory,
+      workspaceRoot: null,
+      env: { APPDATA: appData },
+      platform: 'win32',
+      homeDir: directory,
+    }).config;
+    assert.equal(devConfig.dbPath, devDbPath);
+    assert.equal(devConfig.layout, 'profile');
+    assert.equal(devConfig.profile, 'dev');
+    assert.equal(devConfig.dbPathSource, 'file:profile:dev');
+    assert.equal(devConfig.configFile, configFile);
+
+    fs.writeFileSync(configFile, '# only comments and blank lines\n\n# end\n');
+    const defaultConfig = resolveWithLog({
+      cwd: configDirectory,
+      workspaceRoot: null,
+      env: { APPDATA: appData },
+      platform: 'win32',
+      homeDir: directory,
+    }).config;
+    assert.equal(defaultConfig.dbPath, prodDbPath);
+    assert.equal(defaultConfig.profile, 'prod');
+    assert.equal(defaultConfig.dbPathSource, 'profile:prod');
+    assert.equal(defaultConfig.configFile, configFile);
+  });
+});
+
+test('options and environment override config file values', () => {
+  withTempDirectory((directory) => {
+    const fileDbPath = createDatabaseFile(directory, 'file-db');
+    const envDbPath = createDatabaseFile(directory, 'env-db');
+    const explicitDbPath = createDatabaseFile(directory, 'explicit-db');
+    const configFile = path.join(directory, 'allusion-tools.conf');
+    fs.writeFileSync(
+      configFile,
+      `ALLUSION_TOOLS_DB_PATH=${fileDbPath}\nALLUSION_TOOLS_READ_ONLY=1\n`,
+    );
+
+    const fromEnv = resolveWithLog({
+      cwd: directory,
+      workspaceRoot: null,
+      env: { ALLUSION_TOOLS_DB_PATH: envDbPath, ALLUSION_TOOLS_READ_ONLY: '0' },
+      platform: 'win32',
+      homeDir: directory,
+    }).config;
+    assert.equal(fromEnv.dbPath, envDbPath);
+    assert.equal(fromEnv.dbPathSource, 'env:ALLUSION_TOOLS_DB_PATH');
+    assert.equal(fromEnv.readOnly, false);
+    assert.equal(fromEnv.readOnlySource, 'env:ALLUSION_TOOLS_READ_ONLY');
+
+    const fromOption = resolveWithLog({
+      dbPath: explicitDbPath,
+      readOnly: true,
+      cwd: directory,
+      workspaceRoot: null,
+      env: { ALLUSION_TOOLS_DB_PATH: envDbPath, ALLUSION_TOOLS_READ_ONLY: '0' },
+      platform: 'win32',
+      homeDir: directory,
+    }).config;
+    assert.equal(fromOption.dbPath, explicitDbPath);
+    assert.equal(fromOption.dbPathSource, 'option:dbPath');
+    assert.equal(fromOption.readOnly, true);
+    assert.equal(fromOption.readOnlySource, 'option:readOnly');
+  });
+});
+
+test('rejects malformed config file lines, unknown keys and invalid file values', () => {
+  withTempDirectory((directory) => {
+    const configFile = path.join(directory, 'allusion-tools.conf');
+    fs.writeFileSync(configFile, 'NOT_A_KEY_VALUE_LINE\n');
+    assert.throws(
+      () =>
+        resolveCoreConfig({
+          cwd: directory,
+          workspaceRoot: null,
+          env: {},
+          platform: 'win32',
+          homeDir: directory,
+        }),
+      /config: invalid-line:/,
+    );
+
+    fs.writeFileSync(configFile, 'UNKNOWN_KEY=value\n');
+    assert.throws(
+      () =>
+        resolveCoreConfig({
+          cwd: directory,
+          workspaceRoot: null,
+          env: {},
+          platform: 'win32',
+          homeDir: directory,
+        }),
+      /config: unknown-key: UNKNOWN_KEY/,
+    );
+
+    const dbPath = createDatabaseFile(directory);
+    fs.writeFileSync(
+      configFile,
+      `ALLUSION_TOOLS_DB_PATH=${dbPath}\nALLUSION_TOOLS_READ_ONLY=maybe\n`,
+    );
+    assert.throws(
+      () =>
+        resolveCoreConfig({
+          cwd: directory,
+          workspaceRoot: null,
+          env: {},
+          platform: 'win32',
+          homeDir: directory,
+        }),
+      /config: invalid-boolean: ALLUSION_TOOLS_READ_ONLY=maybe/,
+    );
+  });
+});
+
 test('resolving configuration leaves the filesystem unchanged', () => {
   withTempDirectory((directory) => {
     const dbPath = createDatabaseFile(directory);

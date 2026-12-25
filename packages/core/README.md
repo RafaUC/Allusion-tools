@@ -37,29 +37,49 @@ with a path under the session temp directory.
 ## Configuration
 
 `resolveCoreConfig(input)` chooses the Allusion database and read-only flag. All options are
-optional; the result contains `dbPath`, `layout`, `profile`, `readOnly`, `dbPathSource` and
-`readOnlySource`.
+optional; the result contains `dbPath`, `layout`, `profile`, `readOnly`, `dbPathSource`,
+`readOnlySource` and `configFile`.
 
 ### Precedence
 
-Database path, highest priority first:
+Layers, highest priority first:
 
-1. `input.dbPath` — explicit SQLite file.
-2. `input.installationDir` — direct (`<dir>/db/Allusion.sqlite`) or portable
-   (`<dir>/Allusion/db/Allusion.sqlite`) layout.
-3. `ALLUSION_TOOLS_DB_PATH` — explicit SQLite file.
-4. `ALLUSION_TOOLS_INSTALLATION_DIR` — installation directory (direct or portable layout).
-5. Profile database: `input.profile`, else `ALLUSION_TOOLS_PROFILE`, else `prod`.
+1. explicit input options
+2. `ALLUSION_TOOLS_*` environment variables
+3. optional `allusion-tools.conf` pre-fallback file
+4. built-in defaults (`prod` profile, `readOnly: false`)
 
-Read-only flag, highest priority first:
+Database path order inside those layers: `dbPath` / `ALLUSION_TOOLS_DB_PATH`, then
+`installationDir` / `ALLUSION_TOOLS_INSTALLATION_DIR` (direct `<dir>/db/Allusion.sqlite` or
+portable `<dir>/Allusion/db/Allusion.sqlite`), then the profile database. Profile order:
+`input.profile`, then `ALLUSION_TOOLS_PROFILE`, then the profile from the config file, then `prod`.
 
-1. `input.readOnly` (boolean).
-2. `ALLUSION_TOOLS_READ_ONLY` (`1/true/yes/on` or `0/false/no/off`, case-insensitive).
-3. Default `false`.
+Read-only order: `input.readOnly`, then `ALLUSION_TOOLS_READ_ONLY`, then the config file value,
+then `false`. Boolean text accepts `1/true/yes/on` or `0/false/no/off` case-insensitively.
 
 Explicit `dbPath`, `installationDir` and `profile` options are mutually exclusive; combining them
-fails with `config: conflicting-options: <names>`. Environment values are used only when no
-higher-priority source applies. There are no legacy environment aliases.
+fails with `config: conflicting-options: <names>`. Lower-priority values are ignored when a
+higher-priority source already selected that setting. There are no legacy environment aliases.
+
+### Pre-fallback config file
+
+`resolveCoreConfig` looks for `allusion-tools.conf` in the working directory first, then in the
+monorepo root (nearest ancestor containing `pnpm-workspace.yaml`). The repository root ships a
+tracked `allusion-tools.conf` with every setting commented out, so by default it configures
+nothing.
+
+The format is flat `KEY=VALUE` lines:
+
+- blank lines and lines starting with `#` are ignored;
+- valid keys are `ALLUSION_TOOLS_DB_PATH`, `ALLUSION_TOOLS_INSTALLATION_DIR`,
+  `ALLUSION_TOOLS_PROFILE` and `ALLUSION_TOOLS_READ_ONLY`;
+- malformed lines fail with `config: invalid-line: <file>:<line>`;
+- unknown keys fail with `config: unknown-key: <key> (<file>:<line>)`;
+- relative paths inside the file resolve against the config file's own directory; absolute paths
+  are used as-is; `~` expands to the home directory.
+
+The loaded file path (or `null`) is returned as `configFile` and included in the debug log;
+sources from this file are labelled `file:<KEY>` or `file:profile:<name>`.
 
 ### Profiles
 
@@ -70,10 +90,12 @@ higher-priority source applies. There are no legacy environment aliases.
 - Database path is `<appData>/<Allusion|AllusionDev>/db/Allusion.sqlite`.
 - A missing `prod` database does not fall back to `dev`.
 
-Relative paths resolve against the working directory, `~` expands to the home directory, and the
-resolved database must be an existing regular file. The resolver only reads filesystem metadata and
-never creates or writes files. Errors are short and grouped by code, for example
-`config: database-not-found: <path>` or `config: invalid-boolean: ALLUSION_TOOLS_READ_ONLY=maybe`.
+Relative paths in explicit options and env values resolve against the working directory; relative
+paths in the config file resolve against the config file directory. `~` expands to the home
+directory, and the resolved database must be an existing regular file. The resolver only reads
+filesystem metadata and never creates or writes files. Errors are short and grouped by code, for
+example `config: database-not-found: <path>` or
+`config: invalid-boolean: ALLUSION_TOOLS_READ_ONLY=maybe`.
 
 The resolved configuration is logged to stderr as a single `[core-config] {...}` line for
 debugging, keeping stdout clean for CLI/MCP consumers.
