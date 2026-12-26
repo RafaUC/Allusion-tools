@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
+import { SUPPORTED_MIGRATIONS } from '../../src/backend/databaseCompatibility.ts';
 import { assertTempPath, createTempDir } from './tempDb.ts';
 
 const CORE_SCHEMA_SQL = `
@@ -74,6 +75,15 @@ const WRITE_GRANT_SCHEMA_SQL = `
   VALUES (1, 1, NULL, 'app', NULL, NULL, NULL, NULL, 10000, NULL);
 `;
 
+export interface AllusionFixtureOptions {
+  writeGrant?: boolean;
+  writeGrantVersion?: number;
+  /** Names recorded in kysely_migration; defaults to the supported ledger. */
+  migrations?: readonly string[];
+  /** Set false to omit the baseline Allusion tables. */
+  coreSchema?: boolean;
+}
+
 export interface AllusionFixture {
   dir: string;
   dbPath: string;
@@ -82,9 +92,7 @@ export interface AllusionFixture {
 }
 
 /** Creates a minimal WAL-mode Allusion-like database in a throwaway temp directory. */
-export function createAllusionFixture(
-  options: { writeGrant?: boolean; writeGrantVersion?: number } = {},
-): AllusionFixture {
+export function createAllusionFixture(options: AllusionFixtureOptions = {}): AllusionFixture {
   const dir = createTempDir('allusion-tools-backend-');
   const dbPath = path.join(dir, 'Allusion.sqlite');
   assertTempPath(dbPath);
@@ -92,7 +100,26 @@ export function createAllusionFixture(
   const sqlite = new Database(dbPath);
   try {
     sqlite.exec('PRAGMA journal_mode = WAL;');
-    sqlite.exec(CORE_SCHEMA_SQL);
+    if (options.coreSchema !== false) {
+      sqlite.exec(CORE_SCHEMA_SQL);
+    }
+    sqlite.exec(`
+      CREATE TABLE kysely_migration (
+        name TEXT PRIMARY KEY NOT NULL,
+        timestamp TEXT NOT NULL
+      );
+    `);
+    const migrations =
+      options.migrations ??
+      (options.writeGrant === false
+        ? SUPPORTED_MIGRATIONS.slice(0, -1)
+        : SUPPORTED_MIGRATIONS);
+    const insertMigration = sqlite.prepare(
+      'INSERT INTO kysely_migration (name, timestamp) VALUES (?, ?)',
+    );
+    for (const name of migrations) {
+      insertMigration.run(name, '2026-01-01T00:00:00.000Z');
+    }
     if (options.writeGrant !== false) {
       sqlite.exec(WRITE_GRANT_SCHEMA_SQL);
       const version = options.writeGrantVersion ?? 1;

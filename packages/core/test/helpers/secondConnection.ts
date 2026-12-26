@@ -107,6 +107,12 @@ export class SecondConnection {
     this.#sqlite.prepare('UPDATE write_grant SET version = ? WHERE id = 1').run(version);
   }
 
+  addMigration(name: string): void {
+    this.#sqlite
+      .prepare('INSERT INTO kysely_migration (name, timestamp) VALUES (?, ?)')
+      .run(name, '2026-01-01T00:00:00.000Z');
+  }
+
   readTagName(tagId: string): string | undefined {
     const row = this.#sqlite
       .prepare('SELECT name FROM tags WHERE id = ?')

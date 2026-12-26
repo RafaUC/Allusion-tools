@@ -4,4 +4,7 @@ export type WriteRefusalReason =
   | 'grant-missing'
   | 'protocol-unavailable'
   | 'legacy-database'
-  | 'protocol-version';
+  | 'protocol-version'
+  | 'schema-missing'
+  | 'schema-newer'
+  | 'database-invalid';

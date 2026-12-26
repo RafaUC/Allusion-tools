@@ -53,6 +53,13 @@ export const PATCH_MANIFEST = [
     fragment: 'fragments/backend/lifecycle-seam.ts',
   },
   {
+    id: 'backend-compatibility-import',
+    target: 'backend/writeProtocol.ts',
+    action: 'replaceImport',
+    select: { module: './schemaTypes.ts' },
+    fragment: 'fragments/backend/compatibility-import.ts',
+  },
+  {
     id: 'backend-write-refusal-reasons',
     target: 'backend/writeProtocol.ts',
     action: 'replaceTypeAlias',

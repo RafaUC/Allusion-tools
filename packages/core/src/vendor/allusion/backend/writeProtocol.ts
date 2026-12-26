@@ -2,6 +2,11 @@
 
 import { CompiledQuery, Kysely, sql } from 'kysely';
 
+import {
+  evaluateDatabaseCompatibility,
+  primaryWriteRefusalReason,
+} from '../../../backend/databaseCompatibility.ts';
+
 import { AllusionDB_SQL, WriteGrant } from './schemaTypes.ts';
 
 /*
@@ -48,7 +53,10 @@ export type WriteRefusalReason =
   | 'grant-missing'
   | 'protocol-unavailable'
   | 'legacy-database'
-  | 'protocol-version';
+  | 'protocol-version'
+  | 'schema-missing'
+  | 'schema-newer'
+  | 'database-invalid';
 
 export type WriteRefusal = {
   operation: string;
@@ -149,10 +157,10 @@ export async function readGrant(db: Kysely<AllusionDB_SQL>): Promise<WriteGrant 
 }
 
 /**
- * Participant-agnostic write check. Databases without the protocol schema are
- * refused as legacy unless compatibility writes are explicitly enabled, and
- * any grant row whose version is not the supported protocol version fails
- * closed. The function never rejects so the backend gate can refuse quietly.
+ * Participant-agnostic write check. Unsupported database schemas or protocols
+ * fail closed; legacy databases may opt into uncoordinated writes, and grant
+ * ownership/freshness is still checked on supported databases. The function
+ * never rejects so the backend gate can refuse quietly.
  */
 export async function checkWriteAccess(
   db: Kysely<AllusionDB_SQL>,
@@ -161,10 +169,17 @@ export async function checkWriteAccess(
   allowLegacyWrites: boolean = false,
 ): Promise<WriteAccess> {
   try {
-    if (!(await hasWriteProtocolSchema(db))) {
-      return allowLegacyWrites
-        ? { allowed: true, legacy: true, owner: null }
-        : { allowed: false, legacy: true, owner: null, reason: 'legacy-database' };
+    const compatibility = await evaluateDatabaseCompatibility(db, { allowLegacyWrites });
+    if (!compatibility.canWrite) {
+      return {
+        allowed: false,
+        legacy: compatibility.protocol.classification === 'legacy',
+        owner: null,
+        reason: primaryWriteRefusalReason(compatibility) ?? 'protocol-unavailable',
+      };
+    }
+    if (compatibility.protocol.classification === 'legacy') {
+      return { allowed: true, legacy: true, owner: null };
     }
     const grant = await readGrant(db);
     if (!grant) {

@@ -7,6 +7,17 @@ export {
   openBackendAdapter,
 } from './backend/backendAdapter.ts';
 export type { BackendAdapterOptions } from './backend/backendAdapter.ts';
+export {
+  SUPPORTED_MIGRATIONS,
+  SUPPORTED_PROTOCOL_VERSION,
+  inspectDatabase,
+} from './backend/databaseCompatibility.ts';
+export type {
+  CompatibilityReason,
+  DatabaseCompatibilityReport,
+  DatabaseStatus,
+  ProtocolClassification,
+} from './backend/databaseCompatibility.ts';
 export type {
   GuardedWriteOptions,
   WriteSession,

@@ -128,6 +128,10 @@ export class BackendAdapter {
     return this.#closed;
   }
 
+  get allowLegacyWrites(): boolean {
+    return this.#allowLegacyWrites;
+  }
+
   /**
    * Subscribes to committed change notifications. Returns an idempotent unsubscribe
    * function. Listener failures are caught and logged.

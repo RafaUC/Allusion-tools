@@ -114,7 +114,7 @@ pass a resolved `CoreConfig` to the lifecycle API instead of opening the databas
   serializing the next open behind the close.
 
 A `BackendAdapter` exposes `config`, `backend` (the vendored instance), `database` (the shared
-Kysely connection), `isClosed`, `onChange(listener)`, `openWriteSession(options?)`,
+Kysely connection), `isClosed`, `allowLegacyWrites`, `onChange(listener)`, `openWriteSession(options?)`,
 `withWriteSession(options, action)`, `waitForPendingWrites(timeoutMs?)` and `close()`. Later core
 services will add typed CRUD and query operations on this adapter and route their mutations through
 its guarded write path.
@@ -172,10 +172,31 @@ process signal handlers.
 Diagnostics log to stderr with a `[core-backend]` or `[core-write-protocol]` prefix and never
 write to stdout. Lifecycle errors use `backend: shared-config-conflict: ...`,
 `backend: open-failed: ...`, `backend: close-failed: ...` and `backend: closed`. Write errors use
-`write: read-only`, `write: legacy-database`, `write: protocol-version: ...`,
-`write: grant-missing`, `write: grant-other`, `write: handshake-denied: ...`,
-`write: handshake-timeout`, `write: refused: ...`, `write: session-released` and
-`write: session-lost`.
+`write: read-only`, `write: legacy-database`, `write: schema-missing`, `write: schema-newer`,
+`write: database-invalid`, `write: protocol-version: ...`, `write: grant-missing`,
+`write: grant-other`, `write: handshake-denied: ...`, `write: handshake-timeout`,
+`write: refused: ...`, `write: session-released` and `write: session-lost`.
+
+### Database compatibility
+
+`inspectDatabase(adapter)` returns a read-only `DatabaseCompatibilityReport` for an open adapter:
+
+- `status`: `compatible`, `legacy`, `newer` or `invalid`.
+- `migrations`: expected names, names applied in Kysely's `kysely_migration` ledger, missing
+  expected names and unknown/newer names. This is only a shallow ledger check: core never runs,
+  repairs or rolls back migrations and expects a database aligned with the supported Allusion
+  version.
+- `protocol`: whether `write_grant` exists, its version and its classification (`legacy`, `v1`,
+  `newer` or `invalid`).
+- `canRead`, `canWrite` and `reasons`.
+
+A missing `write_grant` table is `legacy`; unknown ledger entries or a newer protocol version make
+the database `newer`; a missing baseline schema, a malformed protocol table or missing required
+ledger entries with a v1 protocol make it `invalid`. `reasons` lists blocked capabilities using
+`read-only`, `legacy-database`, `schema-missing`, `schema-newer`, `protocol-version`,
+`grant-missing` and `database-invalid`. `allowLegacyWrites` only relaxes a legacy database without
+the write protocol. Backend DTO writes and guarded direct writes evaluate the same report and
+refuse unsupported databases before mutating or notifying.
 
 ## Upstream baseline
 
@@ -198,5 +219,6 @@ provenance, excluded files, local stubs, seams and refresh steps.
 ## Compatibility metadata
 
 `package.json` carries an `allusion` block with the upstream Allusion repository, branch and commit,
-the supported app version, schema migrations and write-protocol versions used for runtime and test
-validation.
+the supported app version, schema migrations and write-protocol versions. `SUPPORTED_MIGRATIONS`
+and `SUPPORTED_PROTOCOL_VERSION` mirror the compatibility metadata and tests verify they stay
+aligned.

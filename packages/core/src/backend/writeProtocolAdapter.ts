@@ -2,6 +2,7 @@ import { CompiledQuery } from 'kysely';
 import type { Kysely } from 'kysely';
 
 import { generateId } from '../vendor/allusion/api/id.ts';
+import { evaluateDatabaseCompatibility, primaryWriteRefusalReason } from './databaseCompatibility.ts';
 import type Backend from '../vendor/allusion/backend/backend.ts';
 import type { AllusionDB_SQL } from '../vendor/allusion/backend/schemaTypes.ts';
 import {
@@ -14,7 +15,6 @@ import {
   claimGrant,
   clearGrantIntent,
   externalOwner,
-  hasWriteProtocolSchema,
   heartbeatGrant,
   isGrantStale,
   ownerKind,
@@ -331,20 +331,18 @@ export class WriteProtocolAdapter {
   }
 
   async #validateProtocol(db: Kysely<AllusionDB_SQL>): Promise<boolean> {
-    if (!(await hasWriteProtocolSchema(db))) {
-      if (!this.#allowLegacyWrites) {
-        throw writeError('legacy-database');
-      }
-      return true;
+    const compatibility = await evaluateDatabaseCompatibility(db, {
+      allowLegacyWrites: this.#allowLegacyWrites,
+    });
+    if (!compatibility.canWrite) {
+      const reason = primaryWriteRefusalReason(compatibility) ?? 'protocol-unavailable';
+      const detail =
+        reason === 'protocol-version' && compatibility.protocol.version !== null
+          ? String(compatibility.protocol.version)
+          : undefined;
+      throw writeError(reason, detail);
     }
-    const grant = await readGrant(db);
-    if (!grant) {
-      throw writeError('grant-missing');
-    }
-    if (grant.version !== PROTOCOL_VERSION) {
-      throw writeError('protocol-version', String(grant.version));
-    }
-    return false;
+    return compatibility.protocol.classification === 'legacy';
   }
 
   async #claimGrant(

@@ -23,9 +23,29 @@ import {
   readProtocolVersion,
   releaseGrant,
 } from '../src/vendor/allusion/backend/writeProtocol.ts';
+import { SUPPORTED_MIGRATIONS } from '../src/backend/databaseCompatibility.ts';
 import { createTempDatabase } from './helpers/tempDb.ts';
 
-/** Creates the minimal write-grant table needed to exercise the protocol helpers. */
+/** Creates the baseline tags table and ledger rows needed for compatibility checks. */
+async function createBaselineSchema(
+  db: Parameters<typeof hasWriteProtocolSchema>[0],
+): Promise<void> {
+  await sql`CREATE TABLE tags (id TEXT PRIMARY KEY NOT NULL)`.execute(db);
+  await sql`
+    CREATE TABLE kysely_migration (
+      name TEXT PRIMARY KEY NOT NULL,
+      timestamp TEXT NOT NULL
+    )
+  `.execute(db);
+  for (const name of SUPPORTED_MIGRATIONS.slice(0, -1)) {
+    await sql`
+      INSERT INTO kysely_migration (name, timestamp)
+      VALUES (${name}, '2026-01-01T00:00:00.000Z')
+    `.execute(db);
+  }
+}
+
+/** Creates the write-grant table and records the latest migration in the ledger. */
 async function createWriteGrantTable(db: Parameters<typeof hasWriteProtocolSchema>[0]): Promise<void> {
   await sql`
     CREATE TABLE write_grant (
@@ -46,6 +66,11 @@ async function createWriteGrantTable(db: Parameters<typeof hasWriteProtocolSchem
       id, version, owner, owner_kind, intent, intent_by, heartbeat_at, granted_at, ttl_ms, denied_reason
     )
     VALUES (1, 1, NULL, 'app', NULL, NULL, NULL, NULL, 10000, NULL)
+  `.execute(db);
+  const latestMigration = SUPPORTED_MIGRATIONS[SUPPORTED_MIGRATIONS.length - 1];
+  await sql`
+    INSERT INTO kysely_migration (name, timestamp)
+    VALUES (${latestMigration}, '2026-01-01T00:00:00.000Z')
   `.execute(db);
 }
 
@@ -82,6 +107,7 @@ test('vendored protocol constants match protocol version 1', () => {
 test('write protocol refuses legacy databases by default and guards the v1 write grant', async () => {
   const { db, cleanup } = createTempDatabase<AllusionDB_SQL>();
   try {
+    await createBaselineSchema(db);
     assert.equal(await hasWriteProtocolSchema(db), false);
     const legacyAccess = await checkWriteAccess(db, 'app:tester');
     assert.deepEqual(legacyAccess, {

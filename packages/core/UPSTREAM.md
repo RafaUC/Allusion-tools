@@ -74,11 +74,13 @@ rather than source-text anchors, and fails loudly when a selection is missing or
 - `backend-lifecycle-seam` - inserts a marked `BEGIN/END core seam` block before
   `#readProtocolSnapshot()` with `getDatabase()` (returns the owned Kysely connection for core
   services) and `destroyDatabase()` (closes the Kysely connection and SQLite handle).
+- `backend-compatibility-import` - replaces the `schemaTypes` import in `writeProtocol.ts` to add
+  the core compatibility evaluator and primary-reason helper used by the write gate.
 - `backend-write-refusal-reasons` - replaces the `WriteRefusalReason` type alias to add
-  `legacy-database` and `protocol-version`.
-- `backend-strict-write-access` - replaces `checkWriteAccess` so legacy databases fail closed
-  unless `allowLegacyWrites` is enabled, and grant rows with an unsupported version fail closed
-  regardless.
+  `legacy-database`, `protocol-version`, `schema-missing`, `schema-newer` and `database-invalid`.
+- `backend-strict-write-access` - replaces `checkWriteAccess` so the shared compatibility
+  evaluator runs first, unsupported schemas/protocols fail closed, and legacy databases fail
+  closed unless `allowLegacyWrites` is enabled.
 - `backend-write-gate-allow-legacy` - replaces the `access` variable statement inside
   `#requireWriteAccess()` so the backend gate supplies the current time and legacy-write flag.
 - `backend-write-seam` - inserts a member block before `#readProtocolSnapshot()` with the
@@ -123,6 +125,9 @@ fails after an upstream refresh, update the matching entry/fragment under
   backend write gate, session claim/handover/heartbeat/release, serialized sessions, guarded
   write commit/rollback/refusal with structured causes, notification isolation and pending-write
   draining/close cleanup on temporary databases.
+- `test/compatibility.test.ts` checks compatibility metadata alignment, deterministic
+  compatible/legacy/newer/invalid classification from the migration ledger and protocol state,
+  the shallow read-only report, legacy override scope and write refusal with clear reasons.
 
 Tests compile to a throwaway directory under the OS temp folder through
 `packages/core/scripts/run-tests.mjs`; the repository receives no test build output.
