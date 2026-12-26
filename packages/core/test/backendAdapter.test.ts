@@ -72,7 +72,7 @@ test('opens a default-mode adapter and closes its connection idempotently', asyn
     assert.equal(adapter.isClosed, false);
     assert.equal(adapter.config.dbPath, fixture.dbPath);
     assert.equal(adapter.config.readOnly, false);
-    assert.ok(adapter.backend.getProtocolOwner().startsWith('app:'));
+    assert.ok(adapter.backend.getProtocolOwner().startsWith('ext:'));
 
     const tags = await adapter.database.selectFrom('tags').select('id').execute();
     assert.deepEqual(

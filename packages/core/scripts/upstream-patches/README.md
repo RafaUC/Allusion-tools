@@ -24,6 +24,10 @@ code lives as native `.ts` files under `fragments/`.
 
 - `replaceImport` (`select.module`): replaces one import declaration for the module specifier.
 - `replaceEnum` (`select.name`): replaces one top-level enum declaration.
+- `replaceFunction` (`select.name`, optional `select.includeLeadingComments`): replaces one
+  top-level function declaration, optionally including its leading comments.
+- `replaceTypeAlias` (`select.name`, optional `select.includeLeadingComments`): replaces one
+  top-level type alias declaration, optionally including its leading comments.
 - `replaceStatements` (`select.names`): replaces adjacent top-level variable statements declaring
   the listed names.
 - `replaceVariableStatement` (`select.className`, `select.method`, `select.variable`, optional

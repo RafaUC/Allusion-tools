@@ -71,9 +71,19 @@ rather than source-text anchors, and fails loudly when a selection is missing or
   with an ESM default import.
 - `backend-readonly-open` — replaces the commented upstream read-only switch so `init()` opens
   the SQLite handle with `readonly: mode === 'readonly'`, including its leading comments.
-- `backend-lifecycle-seam` — inserts a marked `BEGIN/END core seam` block before
+- `backend-lifecycle-seam` - inserts a marked `BEGIN/END core seam` block before
   `#readProtocolSnapshot()` with `getDatabase()` (returns the owned Kysely connection for core
   services) and `destroyDatabase()` (closes the Kysely connection and SQLite handle).
+- `backend-write-refusal-reasons` - replaces the `WriteRefusalReason` type alias to add
+  `legacy-database` and `protocol-version`.
+- `backend-strict-write-access` - replaces `checkWriteAccess` so legacy databases fail closed
+  unless `allowLegacyWrites` is enabled, and grant rows with an unsupported version fail closed
+  regardless.
+- `backend-write-gate-allow-legacy` - replaces the `access` variable statement inside
+  `#requireWriteAccess()` so the backend gate supplies the current time and legacy-write flag.
+- `backend-write-seam` - inserts a member block before `#readProtocolSnapshot()` with the
+  per-instance `#allowLegacyWrites` flag, `setAllowLegacyWrites()`, `markQueryDirty()` and
+  `reportWriteRefusal()` used by the core write coordinator.
 
 Later lifecycle or write-session changes belong in new or edited manifest entries and fragments
 so `--check` keeps detecting drift; prefer small AST-selected replacements and member insertions
@@ -101,12 +111,18 @@ fails after an upstream refresh, update the matching entry/fragment under
 
 ## Baseline contract tests
 
-- `test/vendorBaseline.test.ts` checks the runtime DTO values, protocol constants and write-grant
-  helper behavior on temporary databases.
+- `test/vendorBaseline.test.ts` checks the runtime DTO values, protocol constants and strict
+  write-grant helper behavior (legacy refusal with explicit override, protocol-version refusal,
+  ownership/staleness and release) on temporary databases.
 - `test/coreConfig.test.ts` checks resolving the database path from an installed or portable
   Allusion installation directory.
-- `test/backendAdapter.test.ts` checks the shared lifecycle, close/grant/timer behavior, read-only
-  enforcement and upstream seam behavior on temporary databases.
+- `test/backendAdapter.test.ts` checks the shared lifecycle, default external owner,
+  close/grant/timer behavior, read-only enforcement and upstream seam behavior on temporary
+  databases.
+- `test/writeSession.test.ts` checks fail-closed legacy/version/missing-grant handling, the
+  backend write gate, session claim/handover/heartbeat/release, serialized sessions, guarded
+  write commit/rollback/refusal with structured causes, notification isolation and pending-write
+  draining/close cleanup on temporary databases.
 
 Tests compile to a throwaway directory under the OS temp folder through
 `packages/core/scripts/run-tests.mjs`; the repository receives no test build output.

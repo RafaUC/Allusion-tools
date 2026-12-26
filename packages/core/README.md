@@ -114,8 +114,10 @@ pass a resolved `CoreConfig` to the lifecycle API instead of opening the databas
   serializing the next open behind the close.
 
 A `BackendAdapter` exposes `config`, `backend` (the vendored instance), `database` (the shared
-Kysely connection), `isClosed` and `close()`. Later core services will add the typed CRUD and
-query operations that the vendored backend does not provide on this adapter.
+Kysely connection), `isClosed`, `onChange(listener)`, `openWriteSession(options?)`,
+`withWriteSession(options, action)`, `waitForPendingWrites(timeoutMs?)` and `close()`. Later core
+services will add typed CRUD and query operations on this adapter and route their mutations through
+its guarded write path.
 
 Opening initializes the backend from the resolved config without running migrations:
 
@@ -123,23 +125,57 @@ Opening initializes the backend from the resolved config without running migrati
   aggregate tables).
 - Read-only mode opens the SQLite handle with `readonly: true`, so writes fail with
   `SQLITE_READONLY`, and skips the initialization writes.
-- `notifyChange`, `restoreEmpty`, `protocol` and `onWriteRefused` are passed through to the
-  backend; callbacks default to no-ops. `restoreEmpty` stays a stub because backups belong to the
-  Allusion app.
+- `notifyChange`, `restoreEmpty`, `protocol`, `onWriteRefused` and `allowLegacyWrites` configure
+  the backend and its write gate; callbacks default to no-ops and `restoreEmpty` stays a stub
+  because backups belong to the Allusion app.
+- Writable adapters default to an external protocol identity (`protocol.actor: 'external'` with a
+  generated `ext:<uuid>` owner). An explicit `protocol` override supplies the actor or owner.
+- Legacy databases without `write_grant` fail closed (`write: legacy-database`), and grant rows
+  whose protocol version is not `1` fail with `write: protocol-version: <version>`.
+  `allowLegacyWrites: true` enables uncoordinated writes on legacy databases only; it never
+  relaxes protocol-version checks.
 
-`close()` is idempotent and safe to call concurrently. It stops the backend heartbeat and watcher
-timers and snapshot listeners, clears this session's pending intent, releases a grant owned by
-this session through `closeProtocol()`, and destroys the Kysely connection and SQLite handle. The
-lifecycle adds no process signal handlers: consumers call `closeSharedBackend()` during shutdown.
+### Write sessions and change notifications
 
-Tool consumers are external database authors, so the protocol is passed through for short-lived
-claim, write and release sessions without background heartbeat unless a session genuinely needs a
-longer grant; long-lived heartbeat and watcher loops belong to the app-style grant lifecycle.
-Write sessions themselves arrive with the write-coordination feature.
+Tool consumers are external database authors, so they open short-lived claim, write and release
+sessions without a background heartbeat by default (`heartbeat: false`). Long-lived heartbeat and
+watcher loops belong to the app-style grant lifecycle. `openWriteSession()` (or
+`withWriteSession(options, action)`) returns a `WriteSession`:
 
-Lifecycle diagnostics log to stderr with a `[core-backend]` prefix and never write to stdout.
-Short error codes are `backend: shared-config-conflict: ...`, `backend: open-failed: ...`,
-`backend: close-failed: ...` and `backend: closed`.
+- Open validates the schema and protocol version, claims the grant through SQLite CAS, and
+  requests a handover from a live app-owned grant by default (`requestHandover: true`). It polls
+  at `250ms`, waits up to `15s` for acquisition and app handover, and fails with
+  `write: handshake-denied: <reason>`, `write: handshake-timeout` or `write: grant-other`.
+- Sessions serialize per adapter in-process; separate processes coordinate through WAL and the
+  grant row. A stale grant can be taken over.
+- `session.owner` and `session.isLegacy` describe the session. `heartbeat()` refreshes the grant
+  manually; `heartbeat: true` starts a periodic timer (default `5000ms`) and marks the session
+  lost if the grant moves. `release()` clears this session's intent and grant idempotently.
+- `session.write(options, action)` runs one direct mutation inside `BEGIN IMMEDIATE`, rechecks
+  write access on the transaction handle, rolls back on refusal or failure, and emits change
+  notifications only after commit. Refusals call `onWriteRefused` with a structured `WriteRefusal`
+  and reject with `write: refused: <reason>: <operation>` whose `cause` is that refusal.
+  `notify: false` suppresses notifications for that write.
+
+Change notifications are payload-free `() => void` callbacks: the `notifyChange` option and
+`onChange(listener)` listeners fire after committed backend or direct writes, with throwing
+listeners caught and logged. `onChange` returns an idempotent unsubscribe function.
+
+`waitForPendingWrites(timeoutMs?)` drains tracked direct and backend writes and surfaces rejected
+writes. `close()` is idempotent and safe to call concurrently: it drains pending writes, stops
+heartbeats, releases active sessions and this session's grant, stops backend protocol timers and
+snapshot listeners, clears change listeners, and destroys the Kysely connection and SQLite handle.
+It attempts every cleanup step even if an earlier step fails, then throws
+`backend: close-failed: ...`. Consumers call `closeSharedBackend()` during shutdown; core adds no
+process signal handlers.
+
+Diagnostics log to stderr with a `[core-backend]` or `[core-write-protocol]` prefix and never
+write to stdout. Lifecycle errors use `backend: shared-config-conflict: ...`,
+`backend: open-failed: ...`, `backend: close-failed: ...` and `backend: closed`. Write errors use
+`write: read-only`, `write: legacy-database`, `write: protocol-version: ...`,
+`write: grant-missing`, `write: grant-other`, `write: handshake-denied: ...`,
+`write: handshake-timeout`, `write: refused: ...`, `write: session-released` and
+`write: session-lost`.
 
 ## Upstream baseline
 

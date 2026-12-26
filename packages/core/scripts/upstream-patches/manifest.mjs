@@ -52,4 +52,36 @@ export const PATCH_MANIFEST = [
     select: { className: 'Backend', member: '#readProtocolSnapshot' },
     fragment: 'fragments/backend/lifecycle-seam.ts',
   },
+  {
+    id: 'backend-write-refusal-reasons',
+    target: 'backend/writeProtocol.ts',
+    action: 'replaceTypeAlias',
+    select: { name: 'WriteRefusalReason' },
+    fragment: 'fragments/backend/refusal-reasons.ts',
+  },
+  {
+    id: 'backend-strict-write-access',
+    target: 'backend/writeProtocol.ts',
+    action: 'replaceFunction',
+    select: { name: 'checkWriteAccess', includeLeadingComments: true },
+    fragment: 'fragments/backend/strict-write-access.ts',
+  },
+  {
+    id: 'backend-write-gate-allow-legacy',
+    target: 'backend/backend.ts',
+    action: 'replaceVariableStatement',
+    select: {
+      className: 'Backend',
+      method: '#requireWriteAccess',
+      variable: 'access',
+    },
+    fragment: 'fragments/backend/write-gate-allow-legacy.ts',
+  },
+  {
+    id: 'backend-write-seam',
+    target: 'backend/backend.ts',
+    action: 'insertBeforeMember',
+    select: { className: 'Backend', member: '#readProtocolSnapshot' },
+    fragment: 'fragments/backend/write-seam.ts',
+  },
 ];

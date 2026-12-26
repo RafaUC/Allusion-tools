@@ -153,6 +153,25 @@ function findTopLevelVariableStatements(sourceFile, names) {
   };
 }
 
+/** Finds the single top-level function declaration with a given name. */
+function findFunctionDeclaration(sourceFile, name) {
+  const matches = sourceFile.statements.filter(
+    (statement) =>
+      ts.isFunctionDeclaration(statement) &&
+      statement.name !== undefined &&
+      statement.name.text === name,
+  );
+  return requireSingle(matches, `function "${name}"`);
+}
+
+/** Finds the single top-level type alias declaration with a given name. */
+function findTypeAliasDeclaration(sourceFile, name) {
+  const matches = sourceFile.statements.filter(
+    (statement) => ts.isTypeAliasDeclaration(statement) && statement.name.text === name,
+  );
+  return requireSingle(matches, `type alias "${name}"`);
+}
+
 /** Finds the single class declaration with a given name. */
 function findClass(sourceFile, className) {
   const matches = sourceFile.statements.filter(
@@ -222,6 +241,28 @@ function applyEntry(source, entry, fragment) {
       const name = requireSelectorString(select, 'name', entry.action);
       const node = findEnum(sourceFile, name);
       return replaceSpan(source, lineSpan(source, sourceFile, node), fragment);
+    }
+    case 'replaceFunction': {
+      const name = requireSelectorString(select, 'name', entry.action);
+      const node = findFunctionDeclaration(sourceFile, name);
+      const span = lineSpan(
+        source,
+        sourceFile,
+        node,
+        Boolean(select.includeLeadingComments),
+      );
+      return replaceSpan(source, span, fragment);
+    }
+    case 'replaceTypeAlias': {
+      const name = requireSelectorString(select, 'name', entry.action);
+      const node = findTypeAliasDeclaration(sourceFile, name);
+      const span = lineSpan(
+        source,
+        sourceFile,
+        node,
+        Boolean(select.includeLeadingComments),
+      );
+      return replaceSpan(source, span, fragment);
     }
     case 'replaceStatements': {
       const { first, last } = findTopLevelVariableStatements(sourceFile, select.names);

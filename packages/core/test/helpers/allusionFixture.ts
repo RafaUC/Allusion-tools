@@ -82,7 +82,9 @@ export interface AllusionFixture {
 }
 
 /** Creates a minimal WAL-mode Allusion-like database in a throwaway temp directory. */
-export function createAllusionFixture(options: { writeGrant?: boolean } = {}): AllusionFixture {
+export function createAllusionFixture(
+  options: { writeGrant?: boolean; writeGrantVersion?: number } = {},
+): AllusionFixture {
   const dir = createTempDir('allusion-tools-backend-');
   const dbPath = path.join(dir, 'Allusion.sqlite');
   assertTempPath(dbPath);
@@ -93,6 +95,10 @@ export function createAllusionFixture(options: { writeGrant?: boolean } = {}): A
     sqlite.exec(CORE_SCHEMA_SQL);
     if (options.writeGrant !== false) {
       sqlite.exec(WRITE_GRANT_SCHEMA_SQL);
+      const version = options.writeGrantVersion ?? 1;
+      if (version !== 1) {
+        sqlite.prepare('UPDATE write_grant SET version = ? WHERE id = 1').run(version);
+      }
     }
   } finally {
     sqlite.close();

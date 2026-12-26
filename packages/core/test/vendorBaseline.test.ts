@@ -79,16 +79,30 @@ test('vendored protocol constants match protocol version 1', () => {
   assert.equal(EXTERNAL_OWNER_PREFIX, 'ext:');
 });
 
-test('write protocol allows legacy databases and guards the v1 write grant', async () => {
+test('write protocol refuses legacy databases by default and guards the v1 write grant', async () => {
   const { db, cleanup } = createTempDatabase<AllusionDB_SQL>();
   try {
     assert.equal(await hasWriteProtocolSchema(db), false);
     const legacyAccess = await checkWriteAccess(db, 'app:tester');
-    assert.deepEqual(legacyAccess, { allowed: true, legacy: true, owner: null });
+    assert.deepEqual(legacyAccess, {
+      allowed: false,
+      legacy: true,
+      owner: null,
+      reason: 'legacy-database',
+    });
+    const allowedLegacy = await checkWriteAccess(db, 'app:tester', Date.now(), true);
+    assert.deepEqual(allowedLegacy, { allowed: true, legacy: true, owner: null });
 
     await createWriteGrantTable(db);
     assert.equal(await hasWriteProtocolSchema(db), true);
     assert.equal(await readProtocolVersion(db), 1);
+
+    await sql`UPDATE write_grant SET version = 2 WHERE id = 1`.execute(db);
+    const versionAccess = await checkWriteAccess(db, 'app:tester', Date.now(), true);
+    assert.equal(versionAccess.allowed, false);
+    assert.equal(versionAccess.legacy, false);
+    assert.equal(versionAccess.reason, 'protocol-version');
+    await sql`UPDATE write_grant SET version = 1 WHERE id = 1`.execute(db);
 
     const unownedAccess = await checkWriteAccess(db, 'app:tester');
     assert.equal(unownedAccess.allowed, false);

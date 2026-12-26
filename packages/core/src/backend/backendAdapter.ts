@@ -7,22 +7,29 @@ import type {
   ProtocolInitOptions,
   WriteRefusal,
 } from '../vendor/allusion/backend/writeProtocol.ts';
+import {
+  WriteProtocolAdapter,
+  resolveProtocolOptions,
+  type WriteSession,
+  type WriteSessionOptions,
+} from './writeProtocolAdapter.ts';
 
 const LOG_SCOPE = '[core-backend]';
 
 /** Options passed through to the vendored backend initialization. */
 export interface BackendAdapterOptions {
-  /** Called when the backend reports a data change; defaults to a no-op. */
+  /** Called when a data change commits; failures are logged and isolated. */
   notifyChange?: () => void;
   /** Stub for the app-owned restore callback; defaults to a no-op. */
   restoreEmpty?: () => Promise<void>;
-  /** Write protocol options passed to `Backend.init`; omitted keeps legacy behavior. */
+  /** Write protocol options; defaults to actor `external` with a generated `ext:` owner. */
   protocol?: ProtocolInitOptions;
-  /** Called when the backend write gate refuses a write. */
+  /** Called when the backend write gate or a direct write refuses a mutation. */
   onWriteRefused?: (refusal: WriteRefusal) => void;
+  /** Permits uncoordinated writes on legacy databases without write_grant; defaults to false. */
+  allowLegacyWrites?: boolean;
 }
 
-const noop = (): void => {};
 const noopRestoreEmpty = async (): Promise<void> => {};
 
 /** Builds a short grouped error consistent with the configuration error format. */
@@ -44,7 +51,7 @@ function modeLabel(readOnly: boolean): string {
 /**
  * Lifecycle owner for one Allusion database connection and vendored backend instance.
  * Future typed CRUD services will live on this adapter; for now it owns opening,
- * sharing and clean shutdown.
+ * sharing, write coordination and clean shutdown.
  */
 export class BackendAdapter {
   readonly config: CoreConfig;
@@ -52,10 +59,19 @@ export class BackendAdapter {
 
   #closed = false;
   #closing: Promise<void> | null = null;
+  #protocolAdapter: WriteProtocolAdapter | null = null;
+  #notifyChange: (() => void) | undefined;
+  #onWriteRefused: ((refusal: WriteRefusal) => void) | undefined;
+  #allowLegacyWrites = false;
+  #changeListeners = new Map<number, () => void>();
+  #nextChangeListenerId = 0;
 
-  private constructor(config: CoreConfig, backend: Backend) {
+  private constructor(config: CoreConfig, backend: Backend, options: BackendAdapterOptions) {
     this.config = config;
     this.backend = backend;
+    this.#notifyChange = options.notifyChange;
+    this.#onWriteRefused = options.onWriteRefused;
+    this.#allowLegacyWrites = options.allowLegacyWrites === true;
   }
 
   /** Opens and initializes an independent adapter for a resolved configuration. */
@@ -64,16 +80,9 @@ export class BackendAdapter {
     options: BackendAdapterOptions = {},
   ): Promise<BackendAdapter> {
     const backend = new Backend();
+    const adapter = new BackendAdapter(config, backend, options);
     try {
-      await backend.init(
-        config.dbPath,
-        undefined,
-        options.notifyChange ?? noop,
-        options.restoreEmpty ?? noopRestoreEmpty,
-        config.readOnly ? 'readonly' : 'default',
-        options.protocol,
-        options.onWriteRefused,
-      );
+      await adapter.#initialize(options);
     } catch (error) {
       try {
         await backend.destroyDatabase();
@@ -82,7 +91,29 @@ export class BackendAdapter {
       }
       throw backendError('open-failed', describeError(error), error);
     }
-    return new BackendAdapter(config, backend);
+    return adapter;
+  }
+
+  async #initialize(options: BackendAdapterOptions): Promise<void> {
+    const protocol = resolveProtocolOptions(options.protocol);
+    await this.backend.init(
+      this.config.dbPath,
+      undefined,
+      () => this.#emitChange(),
+      options.restoreEmpty ?? noopRestoreEmpty,
+      this.config.readOnly ? 'readonly' : 'default',
+      protocol,
+      (refusal) => this.#reportRefusal(refusal),
+    );
+    this.backend.setAllowLegacyWrites(this.#allowLegacyWrites);
+    this.#protocolAdapter = new WriteProtocolAdapter({
+      backend: this.backend,
+      owner: this.backend.getProtocolOwner(),
+      readOnly: this.config.readOnly,
+      allowLegacyWrites: this.#allowLegacyWrites,
+      notifyChange: () => this.#emitChange(),
+      isClosed: () => this.#closed,
+    });
   }
 
   /** Shared Kysely connection owned by this adapter. */
@@ -98,8 +129,43 @@ export class BackendAdapter {
   }
 
   /**
-   * Releases this session's grant and pending intent, stops protocol timers and listeners,
-   * and closes the SQLite connection. Safe to call repeatedly or concurrently.
+   * Subscribes to committed change notifications. Returns an idempotent unsubscribe
+   * function. Listener failures are caught and logged.
+   */
+  onChange(listener: () => void): () => void {
+    const listenerId = ++this.#nextChangeListenerId;
+    this.#changeListeners.set(listenerId, listener);
+    let subscribed = true;
+    return () => {
+      if (subscribed) {
+        subscribed = false;
+        this.#changeListeners.delete(listenerId);
+      }
+    };
+  }
+
+  /** Opens a coordinated write session, serialized per adapter. */
+  async openWriteSession(options: WriteSessionOptions = {}): Promise<WriteSession> {
+    return this.#requireProtocolAdapter().openWriteSession(options);
+  }
+
+  /** Opens a coordinated write session, runs the action and releases it. */
+  async withWriteSession<T>(
+    options: WriteSessionOptions,
+    action: (session: WriteSession) => Promise<T> | T,
+  ): Promise<T> {
+    return this.#requireProtocolAdapter().withWriteSession(options, action);
+  }
+
+  /** Drains tracked direct and backend writes, surfacing rejected writes. */
+  async waitForPendingWrites(timeoutMs?: number): Promise<void> {
+    return this.#requireProtocolAdapter().waitForPendingWrites(timeoutMs);
+  }
+
+  /**
+   * Drains pending writes, stops and releases active sessions, stops protocol
+   * timers and listeners, releases this adapter's grant and closes the connection.
+   * Safe to call repeatedly or concurrently.
    */
   close(): Promise<void> {
     if (this.#closing !== null) {
@@ -111,11 +177,27 @@ export class BackendAdapter {
 
   async #close(): Promise<void> {
     this.#closed = true;
+    this.#changeListeners.clear();
     let failure: unknown;
+    const protocolAdapter = this.#protocolAdapter;
+    if (protocolAdapter !== null) {
+      try {
+        await protocolAdapter.waitForPendingWrites();
+      } catch (error) {
+        failure ??= error;
+        console.error(`${LOG_SCOPE} pending write drain failed`, error);
+      }
+      try {
+        await protocolAdapter.close();
+      } catch (error) {
+        failure ??= error;
+        console.error(`${LOG_SCOPE} active session cleanup failed`, error);
+      }
+    }
     try {
       await this.backend.closeProtocol();
     } catch (error) {
-      failure = error;
+      failure ??= error;
       console.error(`${LOG_SCOPE} protocol cleanup failed`, error);
     }
     try {
@@ -126,6 +208,37 @@ export class BackendAdapter {
     }
     if (failure !== undefined) {
       throw backendError('close-failed', describeError(failure), failure);
+    }
+  }
+
+  #requireProtocolAdapter(): WriteProtocolAdapter {
+    if (this.#protocolAdapter === null || this.#closed) {
+      throw backendError('closed');
+    }
+    return this.#protocolAdapter;
+  }
+
+  #reportRefusal(refusal: WriteRefusal): void {
+    this.#onWriteRefused?.(refusal);
+  }
+
+  #emitChange(): void {
+    if (this.#closed) {
+      return;
+    }
+    if (this.#notifyChange !== undefined) {
+      try {
+        this.#notifyChange();
+      } catch (error) {
+        console.error(`${LOG_SCOPE} notifyChange callback failed`, error);
+      }
+    }
+    for (const listener of Array.from(this.#changeListeners.values())) {
+      try {
+        listener();
+      } catch (error) {
+        console.error(`${LOG_SCOPE} change listener failed`, error);
+      }
     }
   }
 }

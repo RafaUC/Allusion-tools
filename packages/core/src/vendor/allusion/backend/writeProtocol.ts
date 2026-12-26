@@ -46,7 +46,9 @@ export type WriteRefusalReason =
   | 'grant-other'
   | 'grant-stale'
   | 'grant-missing'
-  | 'protocol-unavailable';
+  | 'protocol-unavailable'
+  | 'legacy-database'
+  | 'protocol-version';
 
 export type WriteRefusal = {
   operation: string;
@@ -147,22 +149,29 @@ export async function readGrant(db: Kysely<AllusionDB_SQL>): Promise<WriteGrant 
 }
 
 /**
- * Participant-agnostic write check. Legacy databases without the protocol
- * schema stay writable, and the function never rejects so the backend gate can
- * refuse quietly.
+ * Participant-agnostic write check. Databases without the protocol schema are
+ * refused as legacy unless compatibility writes are explicitly enabled, and
+ * any grant row whose version is not the supported protocol version fails
+ * closed. The function never rejects so the backend gate can refuse quietly.
  */
 export async function checkWriteAccess(
   db: Kysely<AllusionDB_SQL>,
   configuredOwner: string,
   now: number = Date.now(),
+  allowLegacyWrites: boolean = false,
 ): Promise<WriteAccess> {
   try {
     if (!(await hasWriteProtocolSchema(db))) {
-      return { allowed: true, legacy: true, owner: null };
+      return allowLegacyWrites
+        ? { allowed: true, legacy: true, owner: null }
+        : { allowed: false, legacy: true, owner: null, reason: 'legacy-database' };
     }
     const grant = await readGrant(db);
     if (!grant) {
       return { allowed: false, legacy: false, owner: null, reason: 'grant-missing' };
+    }
+    if (grant.version !== PROTOCOL_VERSION) {
+      return { allowed: false, legacy: false, owner: grant.owner, reason: 'protocol-version' };
     }
     const stale = isGrantStale(grant, now);
     if (grant.owner === configuredOwner) {
