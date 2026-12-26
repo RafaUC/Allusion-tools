@@ -1,6 +1,24 @@
 import type { Kysely } from 'kysely';
 
 import type { CoreConfig } from '../config/coreConfig.ts';
+import {
+  OrderDirection,
+  type ConditionGroupDTO,
+  type Cursor,
+  type ExtraPropertyDTO,
+  type FileDTO,
+  type FileSearchDTO,
+  type ID,
+  type IDateSearchCriteria,
+  type LocationDTO,
+  type OrderBy,
+  type PaginationDirection,
+  type SearchCriteria,
+  type SearchGroupDTO,
+  type TagDTO,
+  type TagPaletteDTO,
+} from '../dto.ts';
+import { parseDateValue } from '../serialization.ts';
 import Backend from '../vendor/allusion/backend/backend.ts';
 import type { AllusionDB_SQL } from '../vendor/allusion/backend/schemaTypes.ts';
 import type {
@@ -30,12 +48,92 @@ export interface BackendAdapterOptions {
   allowLegacyWrites?: boolean;
 }
 
+/** Options for typed file reads; defaults to ascending dateAdded order. */
+export interface FileReadOptions {
+  order?: OrderBy<FileDTO>;
+  direction?: OrderDirection;
+  useNaturalOrdering?: boolean;
+  limit?: number;
+  pagination?: PaginationDirection;
+  cursor?: Cursor;
+  extraPropertyID?: ID;
+}
+
 const noopRestoreEmpty = async (): Promise<void> => {};
 
 /** Builds a short grouped error consistent with the configuration error format. */
 function backendError(code: string, detail?: string, cause?: unknown): Error {
   const message = detail ? `backend: ${code}: ${detail}` : `backend: ${code}`;
   return cause === undefined ? new Error(message) : new Error(message, { cause });
+}
+
+/** Rejects limits that cannot produce a finite whole-number page. */
+function validateFileLimit(limit: number | undefined): void {
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+    throw new Error(`read: invalid-limit: ${String(limit)}`);
+  }
+}
+
+function fileReadArguments(options: FileReadOptions): [
+  OrderBy<FileDTO>,
+  OrderDirection,
+  boolean,
+  number | undefined,
+  PaginationDirection | undefined,
+  Cursor | undefined,
+  ID | undefined,
+] {
+  return [
+    options.order ?? 'dateAdded',
+    options.direction ?? OrderDirection.Asc,
+    options.useNaturalOrdering ?? false,
+    options.limit,
+    options.pagination,
+    options.cursor,
+    options.extraPropertyID,
+  ];
+}
+
+function normalizeSearchGroup(group: SearchGroupDTO): SearchGroupDTO {
+  return {
+    id: group.id,
+    name: group.name,
+    conjunction: group.conjunction,
+    children: group.children.map((child) =>
+      'children' in child ? normalizeSearchGroup(child) : normalizeSearchCriteria(child),
+    ),
+  };
+}
+
+function normalizeSearchCriteria(criteria: SearchCriteria): SearchCriteria {
+  if (criteria.valueType !== 'date' || criteria.value instanceof Date) {
+    return criteria;
+  }
+  return {
+    ...(criteria as IDateSearchCriteria),
+    value: parseStoredSearchDate(criteria.value),
+  };
+}
+
+function parseStoredSearchDate(value: unknown): Date {
+  if (typeof value === 'number') {
+    return new Date(value);
+  }
+  if (typeof value === 'string') {
+    let parsed: unknown = value.trim();
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      // Plain unquoted ISO strings are accepted as stored text.
+    }
+    if (typeof parsed === 'number') {
+      return new Date(parsed);
+    }
+    if (typeof parsed === 'string') {
+      return parseDateValue(parsed);
+    }
+  }
+  throw new Error(`json: invalid-date: ${String(value)}`);
 }
 
 /** Returns a readable message from an unknown thrown value. */
@@ -50,8 +148,7 @@ function modeLabel(readOnly: boolean): string {
 
 /**
  * Lifecycle owner for one Allusion database connection and vendored backend instance.
- * Future typed CRUD services will live on this adapter; for now it owns opening,
- * sharing, write coordination and clean shutdown.
+ * Exposes typed DTO reads and owns opening, sharing, write coordination and clean shutdown.
  */
 export class BackendAdapter {
   readonly config: CoreConfig;
@@ -130,6 +227,69 @@ export class BackendAdapter {
 
   get allowLegacyWrites(): boolean {
     return this.#allowLegacyWrites;
+  }
+
+  /** Reads tags as DTOs, optionally filtered to the given ids. */
+  async readTags(ids?: ID[]): Promise<TagDTO[]> {
+    this.#requireOpen();
+    if (ids !== undefined && ids.length === 0) {
+      return [];
+    }
+    return this.backend.fetchTags(ids);
+  }
+
+  /** Reads files as DTOs in ascending dateAdded order unless options override it. */
+  async readFiles(options: FileReadOptions = {}): Promise<FileDTO[]> {
+    this.#requireOpen();
+    validateFileLimit(options.limit);
+    return this.backend.fetchFiles(...fileReadArguments(options));
+  }
+
+  /** Reads files matching a search condition, with optional ordering and pagination. */
+  async searchFiles(
+    criteria: ConditionGroupDTO<FileDTO> | undefined,
+    options: FileReadOptions = {},
+  ): Promise<FileDTO[]> {
+    this.#requireOpen();
+    validateFileLimit(options.limit);
+    return this.backend.searchFiles(criteria, ...fileReadArguments(options));
+  }
+
+  /** Reads files by id, returning an empty list without querying for no ids. */
+  async readFilesByIds(ids: ID[]): Promise<FileDTO[]> {
+    this.#requireOpen();
+    if (ids.length === 0) {
+      return [];
+    }
+    return this.backend.fetchFilesByID(ids);
+  }
+
+  /** Reads the location tree as DTOs. */
+  async readLocations(): Promise<LocationDTO[]> {
+    this.#requireOpen();
+    return this.backend.fetchLocations();
+  }
+
+  /** Reads saved searches as DTOs with stored date criteria normalized to Dates. */
+  async readSearches(): Promise<FileSearchDTO[]> {
+    this.#requireOpen();
+    const searches = await this.backend.fetchSearches();
+    return searches.map((search) => ({
+      ...search,
+      rootGroup: normalizeSearchGroup(search.rootGroup),
+    }));
+  }
+
+  /** Reads extra property definitions as DTOs. */
+  async readExtraProperties(): Promise<ExtraPropertyDTO[]> {
+    this.#requireOpen();
+    return this.backend.fetchExtraProperties();
+  }
+
+  /** Reads tag palettes as DTOs. */
+  async readTagPalettes(): Promise<TagPaletteDTO[]> {
+    this.#requireOpen();
+    return this.backend.fetchTagPalettes();
   }
 
   /**
@@ -212,6 +372,12 @@ export class BackendAdapter {
     }
     if (failure !== undefined) {
       throw backendError('close-failed', describeError(failure), failure);
+    }
+  }
+
+  #requireOpen(): void {
+    if (this.#closed) {
+      throw backendError('closed');
     }
   }
 

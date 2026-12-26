@@ -54,6 +54,75 @@ const CORE_SCHEMA_SQL = `
     number_value REAL,
     timestamp_value INTEGER
   );
+  CREATE TABLE sub_tags (
+    tag_id TEXT NOT NULL,
+    sub_tag_id TEXT NOT NULL,
+    idx INTEGER NOT NULL
+  );
+  CREATE TABLE tag_implications (
+    tag_id TEXT NOT NULL,
+    implied_tag_id TEXT NOT NULL
+  );
+  CREATE TABLE tag_aliases (
+    tag_id TEXT NOT NULL,
+    alias TEXT NOT NULL
+  );
+  CREATE TABLE locations (
+    node_id TEXT PRIMARY KEY NOT NULL,
+    date_added INTEGER NOT NULL,
+    idx INTEGER NOT NULL,
+    is_watching_files INTEGER NOT NULL
+  );
+  CREATE TABLE sub_locations (
+    node_id TEXT PRIMARY KEY NOT NULL,
+    is_excluded INTEGER NOT NULL
+  );
+  CREATE TABLE location_tags (
+    node_id TEXT NOT NULL,
+    tag_id TEXT NOT NULL
+  );
+  CREATE TABLE extra_properties (
+    id TEXT PRIMARY KEY NOT NULL,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    date_added INTEGER NOT NULL
+  );
+  CREATE TABLE saved_searches (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    idx INTEGER NOT NULL
+  );
+  CREATE TABLE search_groups (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    saved_search_id TEXT NOT NULL,
+    parent_group_id TEXT,
+    idx INTEGER NOT NULL,
+    conjunction TEXT NOT NULL
+  );
+  CREATE TABLE search_criteria (
+    id TEXT PRIMARY KEY NOT NULL,
+    group_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    value_type TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    json_value TEXT NOT NULL
+  );
+  CREATE TABLE tag_palettes (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    idx INTEGER NOT NULL
+  );
+  CREATE TABLE tag_palette_items (
+    palette_id TEXT NOT NULL,
+    tag_id TEXT NOT NULL,
+    idx INTEGER NOT NULL
+  );
+  CREATE TABLE change_versions (
+    domain TEXT PRIMARY KEY NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0
+  );
 `;
 
 const WRITE_GRANT_SCHEMA_SQL = `

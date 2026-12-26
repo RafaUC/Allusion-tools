@@ -6,7 +6,7 @@ export {
   getSharedBackend,
   openBackendAdapter,
 } from './backend/backendAdapter.ts';
-export type { BackendAdapterOptions } from './backend/backendAdapter.ts';
+export type { BackendAdapterOptions, FileReadOptions } from './backend/backendAdapter.ts';
 export {
   SUPPORTED_MIGRATIONS,
   SUPPORTED_PROTOCOL_VERSION,
@@ -37,3 +37,6 @@ export type {
   WriteRefusal,
   WriteRefusalReason,
 } from './vendor/allusion/backend/writeProtocol.ts';
+export * from './dto.ts';
+export { parseDateValue, serializeDateForJson, serializeForJson } from './serialization.ts';
+export type { DateAsString } from './serialization.ts';
