@@ -23,6 +23,28 @@ export type {
   WriteSession,
   WriteSessionOptions,
 } from './backend/writeProtocolAdapter.ts';
+export type {
+  ApplyTagPlanInput,
+  RecountTagResult,
+  RecountTagsOptions,
+  RecountTagsResult,
+  TagCreateInput,
+  TagMergeInput,
+  TagMoveInput,
+  TagPlanAction,
+  TagPlanActionResult,
+  TagPlanAssignAction,
+  TagPlanCreateAction,
+  TagPlanDeleteAction,
+  TagPlanMergeAction,
+  TagPlanMoveAction,
+  TagPlanRecountAction,
+  TagPlanRef,
+  TagPlanRemoveAction,
+  TagPlanResult,
+  TagPlanUpdateAction,
+  TagUpdateInput,
+} from './backend/commands/tags.ts';
 export { AllusionProfiles, resolveCoreConfig } from './config/coreConfig.ts';
 export type {
   AllusionProfile,

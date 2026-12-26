@@ -52,6 +52,10 @@ export interface GuardedWriteOptions {
   ids?: string[];
   count?: number;
   notify?: boolean;
+  /** Runs the guarded action and rolls it back without marking dirty or notifying. */
+  dryRun?: boolean;
+  /** Retain a failed write for waitForPendingWrites/close; defaults to true. */
+  retainError?: boolean;
 }
 
 /** A coordinated write session over one adapter owner. */
@@ -465,7 +469,7 @@ export class WriteProtocolAdapter {
       return Promise.reject(error);
     }
     const task = this.#runGuardedWrite(session, options, action);
-    return this.#trackPendingWrite(task);
+    return this.#trackPendingWrite(task, options.retainError !== false);
   }
 
   async #runGuardedWrite<T>(
@@ -493,8 +497,10 @@ export class WriteProtocolAdapter {
             return { refused: access.reason ?? 'protocol-unavailable' };
           }
           const value = await action(trx);
-          await trx.executeQuery(CompiledQuery.raw('COMMIT'));
-          committed = true;
+          if (options.dryRun !== true) {
+            await trx.executeQuery(CompiledQuery.raw('COMMIT'));
+            committed = true;
+          }
           return { value };
         } finally {
           if (!committed) {
@@ -526,9 +532,11 @@ export class WriteProtocolAdapter {
       );
     }
 
-    this.#backend.markQueryDirty();
-    if (options.notify !== false) {
-      this.#emitChange();
+    if (options.dryRun !== true) {
+      this.#backend.markQueryDirty();
+      if (options.notify !== false) {
+        this.#emitChange();
+      }
     }
     return outcome.value;
   }
@@ -623,7 +631,7 @@ export class WriteProtocolAdapter {
     }
   }
 
-  #trackPendingWrite<T>(task: Promise<T>): Promise<T> {
+  #trackPendingWrite<T>(task: Promise<T>, retainError: boolean): Promise<T> {
     const tracked = Promise.resolve(task) as Promise<void>;
     this.#pendingWrites.add(tracked);
     void tracked.then(
@@ -632,7 +640,9 @@ export class WriteProtocolAdapter {
       },
       (error) => {
         this.#pendingWrites.delete(tracked);
-        this.#pendingWriteErrors.push(error);
+        if (retainError) {
+          this.#pendingWriteErrors.push(error);
+        }
       },
     );
     return task;

@@ -26,8 +26,28 @@ import type {
   WriteRefusal,
 } from '../vendor/allusion/backend/writeProtocol.ts';
 import {
+  applyTagPlanInTransaction,
+  assignTagToFilesInTransaction,
+  createTagInTransaction,
+  deleteTagInTransaction,
+  mergeTagsInTransaction,
+  moveTagInTransaction,
+  recountTagsInTransaction,
+  removeTagFromFilesInTransaction,
+  updateTagInTransaction,
+  type ApplyTagPlanInput,
+  type RecountTagsOptions,
+  type RecountTagsResult,
+  type TagCreateInput,
+  type TagMergeInput,
+  type TagMoveInput,
+  type TagPlanResult,
+  type TagUpdateInput,
+} from './commands/tags.ts';
+import {
   WriteProtocolAdapter,
   resolveProtocolOptions,
+  type GuardedWriteOptions,
   type WriteSession,
   type WriteSessionOptions,
 } from './writeProtocolAdapter.ts';
@@ -292,6 +312,110 @@ export class BackendAdapter {
     return this.backend.fetchTagPalettes();
   }
 
+  /** Creates a tag in the hierarchy, validating names, aliases, implications and cycles. */
+  async createTag(input: TagCreateInput): Promise<TagDTO> {
+    const ids = typeof input.id === 'string' && input.id.length > 0 ? [input.id] : [];
+    return this.#runTagMutation(
+      { operation: 'createTag', entity: 'tags', ids, count: 1 },
+      (trx) => createTagInTransaction(this.backend, trx, input),
+    );
+  }
+
+  /** Updates scalar fields and optionally replaces aliases and implied tags. */
+  async updateTag(tagId: ID, input: TagUpdateInput): Promise<TagDTO> {
+    return this.#runTagMutation(
+      { operation: 'updateTag', entity: 'tags', ids: [tagId], count: 1 },
+      (trx) => updateTagInTransaction(this.backend, trx, tagId, input),
+    );
+  }
+
+  /** Moves a tag to a new parent and optional sibling position. */
+  async moveTag(tagId: ID, input: TagMoveInput): Promise<TagDTO> {
+    return this.#runTagMutation(
+      { operation: 'moveTag', entity: 'tags', ids: [tagId], count: 1 },
+      (trx) => moveTagInTransaction(this.backend, trx, tagId, input),
+    );
+  }
+
+  /** Deletes a tag and its subtree, cascading related rows. */
+  async deleteTag(tagId: ID): Promise<void> {
+    return this.#runTagMutation(
+      { operation: 'deleteTag', entity: 'tags', ids: [tagId], count: 1 },
+      (trx) => deleteTagInTransaction(this.backend, trx, tagId),
+    );
+  }
+
+  /** Merges one leaf tag into another, moving its relations and optional aliases. */
+  async mergeTags(input: TagMergeInput): Promise<TagDTO> {
+    return this.#runTagMutation(
+      {
+        operation: 'mergeTags',
+        entity: 'tags',
+        ids: [input.from, input.to],
+        count: 2,
+      },
+      (trx) => mergeTagsInTransaction(this.backend, trx, input),
+    );
+  }
+
+  /** Assigns a tag to explicit files. */
+  async assignTagToFiles(tagId: ID, fileIds: readonly ID[]): Promise<void> {
+    const ids = Array.isArray(fileIds) ? [...fileIds] : [];
+    return this.#runTagMutation(
+      {
+        operation: 'assignTagToFiles',
+        entity: 'file_tags',
+        ids,
+        count: ids.length,
+      },
+      (trx) => assignTagToFilesInTransaction(this.backend, trx, tagId, fileIds),
+    );
+  }
+
+  /** Removes a tag from explicit files. */
+  async removeTagFromFiles(tagId: ID, fileIds: readonly ID[]): Promise<void> {
+    const ids = Array.isArray(fileIds) ? [...fileIds] : [];
+    return this.#runTagMutation(
+      {
+        operation: 'removeTagFromFiles',
+        entity: 'file_tags',
+        ids,
+        count: ids.length,
+      },
+      (trx) => removeTagFromFilesInTransaction(this.backend, trx, tagId, fileIds),
+    );
+  }
+
+  /** Recomputes cached file counts and clears their dirty flags. */
+  async recountTags(options: RecountTagsOptions = {}): Promise<RecountTagsResult> {
+    const ids = Array.isArray(options.ids) ? [...options.ids] : [];
+    return this.#runTagMutation(
+      {
+        operation: 'recountTags',
+        entity: 'tags',
+        ids,
+        count: options.ids === undefined ? 0 : ids.length,
+      },
+      (trx) => recountTagsInTransaction(trx, options),
+    );
+  }
+
+  /** Applies ordered tag mutations in one guarded transaction, with optional dry-run rollback. */
+  async applyTagPlan(input: ApplyTagPlanInput): Promise<TagPlanResult> {
+    const dryRun = input.dryRun === true;
+    const actionCount = Array.isArray(input.actions) ? input.actions.length : 0;
+    return this.#runTagMutation(
+      {
+        operation: 'applyTagPlan',
+        entity: 'tags',
+        ids: [],
+        count: actionCount,
+        ...(dryRun ? { dryRun: true } : {}),
+      },
+      (trx) => applyTagPlanInTransaction(this.backend, trx, input),
+    );
+  }
+
   /**
    * Subscribes to committed change notifications. Returns an idempotent unsubscribe
    * function. Listener failures are caught and logged.
@@ -379,6 +503,20 @@ export class BackendAdapter {
     if (this.#closed) {
       throw backendError('closed');
     }
+  }
+
+  async #runTagMutation<T>(
+    options: GuardedWriteOptions,
+    action: (trx: Kysely<AllusionDB_SQL>) => Promise<T>,
+  ): Promise<T> {
+    this.#requireOpen();
+    const protocol = this.#requireProtocolAdapter();
+    return protocol.withWriteSession({}, async (session) =>
+      session.write(
+        { ...options, retainError: false },
+        async (trx) => this.backend.runCoordinatedWrite(trx, () => action(trx)),
+      ),
+    );
   }
 
   #requireProtocolAdapter(): WriteProtocolAdapter {

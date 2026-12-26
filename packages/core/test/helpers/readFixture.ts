@@ -8,7 +8,7 @@ import type { AllusionFixture } from './allusionFixture.ts';
 
 const at = (iso: string): number => Date.parse(iso);
 
-/** Seeds a deterministic set of rows for typed DTO read tests. */
+/** Seeds a deterministic set of rows for typed DTO read and mutation tests. */
 export function seedReadFixture(fixture: AllusionFixture): void {
   const sqlite = new Database(fixture.dbPath);
   try {
@@ -103,17 +103,38 @@ export function seedReadFixture(fixture: AllusionFixture): void {
       insertAlias.run('tag-nature', 'Wild');
       insertAlias.run('tag-nature', 'Outdoors');
 
+      const insertLocationNode = sqlite.prepare(
+        'INSERT INTO location_nodes (id, parent_id, path) VALUES (?, ?, ?)',
+      );
+      insertLocationNode.run('tag-nature', null, '/photos');
+      insertLocationNode.run('loc-2024', 'tag-nature', '2024');
+      insertLocationNode.run('loc-2024-summer', 'loc-2024', 'summer');
+      insertLocationNode.run('loc-2024-winter', 'loc-2024', 'winter');
+
+      sqlite
+        .prepare(
+          'INSERT INTO locations (node_id, date_added, idx, is_watching_files) VALUES (?, ?, ?, ?)',
+        )
+        .run('tag-nature', at('2024-01-10T08:00:00.000Z'), 0, 1);
+
+      const insertSubLocation = sqlite.prepare(
+        'INSERT INTO sub_locations (node_id, is_excluded) VALUES (?, ?)',
+      );
+      insertSubLocation.run('loc-2024', 0);
+      insertSubLocation.run('loc-2024-summer', 0);
+      insertSubLocation.run('loc-2024-winter', 1);
+
       const insertFile = sqlite.prepare(`
         INSERT INTO files (
           id, ino, location_id, relative_path, absolute_path, tag_sorting,
           date_added, date_modified, date_modified_os, date_last_indexed,
-          name, extension, size, width, height, date_created, directory_path
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          name, extension, size, width, height, date_created
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       insertFile.run(
         'file-1',
         'ino-1',
-        'loc-root',
+        'tag-nature',
         'img10.jpg',
         '/photos/img10.jpg',
         'insertion',
@@ -127,12 +148,11 @@ export function seedReadFixture(fixture: AllusionFixture): void {
         1920,
         1080,
         at('2024-01-20T10:00:00.000Z'),
-        null,
       );
       insertFile.run(
         'file-2',
         'ino-2',
-        'loc-root',
+        'tag-nature',
         'img2.jpg',
         '/photos/img2.jpg',
         'hierarchy',
@@ -146,13 +166,11 @@ export function seedReadFixture(fixture: AllusionFixture): void {
         800,
         600,
         at('2024-02-20T10:00:00.000Z'),
-        null,
       );
 
       const insertFileTag = sqlite.prepare(
         'INSERT INTO file_tags (file_id, tag_id) VALUES (?, ?)',
       );
-      insertFileTag.run('file-1', 'tag-nature');
       insertFileTag.run('file-1', 'tag-birds');
       insertFileTag.run('file-2', 'tag-wallpapers');
 
@@ -180,31 +198,10 @@ export function seedReadFixture(fixture: AllusionFixture): void {
       insertEpValue.run('file-1', 'ep-rating', null, 5, null);
       insertEpValue.run('file-2', 'ep-rating', null, 3, null);
 
-      const insertLocationNode = sqlite.prepare(
-        'INSERT INTO location_nodes (id, parent_id, path) VALUES (?, ?, ?)',
-      );
-      insertLocationNode.run('loc-root', null, '/photos');
-      insertLocationNode.run('loc-2024', 'loc-root', '2024');
-      insertLocationNode.run('loc-2024-summer', 'loc-2024', 'summer');
-      insertLocationNode.run('loc-2024-winter', 'loc-2024', 'winter');
-
-      sqlite
-        .prepare(
-          'INSERT INTO locations (node_id, date_added, idx, is_watching_files) VALUES (?, ?, ?, ?)',
-        )
-        .run('loc-root', at('2024-01-10T08:00:00.000Z'), 0, 1);
-
-      const insertSubLocation = sqlite.prepare(
-        'INSERT INTO sub_locations (node_id, is_excluded) VALUES (?, ?)',
-      );
-      insertSubLocation.run('loc-2024', 0);
-      insertSubLocation.run('loc-2024-summer', 0);
-      insertSubLocation.run('loc-2024-winter', 1);
-
       const insertLocationTag = sqlite.prepare(
         'INSERT INTO location_tags (node_id, tag_id) VALUES (?, ?)',
       );
-      insertLocationTag.run('loc-root', 'tag-nature');
+      insertLocationTag.run('tag-nature', 'tag-nature');
       insertLocationTag.run('loc-2024', 'tag-wallpapers');
       insertLocationTag.run('loc-2024-summer', 'tag-birds');
 

@@ -31,8 +31,10 @@ Allusion-derived files remain GPL-3.0-only and keep a provenance banner. The ups
 `scripts/upstream-patches/manifest.mjs` with native fragments under
 `scripts/upstream-patches/fragments/`. Seams cover enum runtime values (`OrderDirection`,
 `ExtraPropertyType`), Kysely and better-sqlite3 imports, the read-only open switch, the
-backend lifecycle seam (`getDatabase`/`destroyDatabase`), and compatibility, write-grant
-refusal and legacy-override write-gate behavior.
+backend lifecycle seam (`getDatabase`/`destroyDatabase`), the coordinated-write seam
+(`runCoordinatedWrite`) that runs vendored tag mutations inside a caller-owned transaction
+without nested transactions, duplicate gate checks or duplicate notifications, and
+compatibility, write-grant refusal and legacy-override write-gate behavior.
 
 Later adaptations belong in new or edited manifest entries and fragments so
 `sync-upstream:check` keeps detecting drift; do not edit vendored files by hand. See

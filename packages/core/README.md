@@ -55,7 +55,8 @@ and coordinates processes through WAL and the grant row, supports manual or time
 
 `session.write(options, action)` runs one mutation in `BEGIN IMMEDIATE`, rechecks write access,
 rolls back on refusal or failure, and notifies listeners only after commit. Refusals call
-`onWriteRefused` and reject with `write: refused: <reason>: <operation>`. Change notifications
+`onWriteRefused` and reject with `write: refused: <reason>: <operation>`. `dryRun: true` runs
+the action and rolls back without marking queries dirty or notifying. Change notifications
 are payload-free `onChange(listener)` callbacks fired after committed writes; listener errors
 are caught and logged. `close()` drains pending writes, releases sessions and cleans up.
 
@@ -84,6 +85,34 @@ adapter (`backend: closed`), work in read-only mode and do not re-run compatibil
 At JSON boundaries use `serializeForJson(value)` (non-mutating deep conversion of valid `Date`
 values to ISO strings), `serializeDateForJson(date)` and `parseDateValue(value)`. Invalid dates
 fail with `json: invalid-date...`; unsupported values fail with `json: unsupported-value: <type>`.
+
+### Typed tag mutations
+
+`BackendAdapter` exposes guarded tag mutations: `createTag(input)`, `updateTag(id, input)`,
+`moveTag(id, input)`, `deleteTag(id)`, `mergeTags(input)`, `assignTagToFiles(id, fileIds)`,
+`removeTagFromFiles(id, fileIds)`, `recountTags(options?)` and `applyTagPlan(input)`.
+Every call runs inside a guarded write session and one transaction, rolls back on validation
+failure, and emits one change notification after commit. Validation errors reject with
+`write: <code>: <detail>`.
+
+Create/update/move enforce frontend-equivalent invariants: system tags (`root`,
+`locations_root`) are immutable, mutating/merging/assigning them is rejected, ordinary tags
+need an existing parent, and hierarchy/implication edits reject self-links and combined
+cycles. Names and aliases are checked for uniqueness using NFD, combining-mark stripping,
+lowercase and trimming. `updateTag` replaces only provided scalar fields, aliases and implied
+tags; `moveTag` changes placement only. `mergeTags` rejects a source with children, carries
+aliases and implications, moves file/location tags, rejects alias conflicts, optionally adds
+the source name as an alias, and lets source palette rows cascade-delete. File updates accept
+explicit `fileIds` only (no criteria/all-files mode). `recountTags({ ids?, onlyDirty? })`
+recomputes explicit plus location-derived file sets through hierarchy and implication
+propagation, updates counts and clears dirty flags; mutations mark related tags dirty except
+system roots.
+
+`applyTagPlan({ actions, dryRun? })` executes ordered `create`, `update`, `move`, `delete`,
+`merge`, `assign`, `remove` and `recount` actions in one transaction. `{ ref: "label" }`
+references are plan-local, unique and must be declared by an earlier `create`; dry-run
+returns the same action result shape with `dryRun: true` and `applied: false` after rolling
+back without persistence, dirty marks or change notifications.
 
 ## Upstream baseline
 

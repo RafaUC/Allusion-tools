@@ -91,4 +91,11 @@ export const PATCH_MANIFEST = [
     select: { className: 'Backend', member: '#readProtocolSnapshot' },
     fragment: 'fragments/backend/write-seam.ts',
   },
+  {
+    id: 'backend-coordinated-write-seam',
+    target: 'backend/backend.ts',
+    action: 'insertBeforeMember',
+    select: { className: 'Backend', member: '#readProtocolSnapshot' },
+    fragment: 'fragments/backend/coordinated-write-seam.ts',
+  },
 ];
