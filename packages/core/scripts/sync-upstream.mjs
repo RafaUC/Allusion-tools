@@ -7,12 +7,15 @@
  *
  * The script only reads the upstream repository with `git show <commit>:<path>`. It never checks
  * out, fetches or writes in the upstream working tree. With `--check` it verifies that the
- * generated files match the vendored files byte-for-byte instead of writing them.
+ * generated files match the vendored files byte-for-byte instead of writing them. Local file
+ * adaptations are declared in `scripts/upstream-patches/manifest.mjs` and applied as native
+ * TypeScript fragments selected with the TypeScript AST.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyUpstreamPatches } from './upstream-patches/index.mjs';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const coreDirectory = path.resolve(scriptDirectory, '..');
@@ -159,88 +162,6 @@ function rewriteImportSpecifiers(source, vendoredPath) {
     );
 }
 
-/** Replaces one exact text block and fails loudly if upstream changed the anchor. */
-function replaceExactlyOnce(source, search, replacement, label) {
-  if (!source.includes(search)) {
-    throw new Error(`Could not find ${label} in upstream source.`);
-  }
-  return source.replace(search, replacement);
-}
-
-/** Fixes backend.ts module loading for ESM and our TypeScript setup. */
-function fixBackendImports(source) {
-  let output = replaceExactlyOnce(
-    source,
-    [
-      'const nodeRequire: NodeJS.Require = require;',
-      "const SQLite = nodeRequire('better-sqlite3'); // this is really bad, we should be moving it out of the renderer",
-      '',
-    ].join('\n'),
-    "import SQLite from 'better-sqlite3';\n",
-    'the better-sqlite3 require block',
-  );
-  output = replaceExactlyOnce(
-    output,
-    "import { UpdateObject } from 'kysely/dist/cjs/parser/update-set-parser';",
-    "import type { UpdateObject } from 'kysely';",
-    'the Kysely UpdateObject import',
-  );
-  return output;
-}
-
-/** Converts OrderDirection from a const enum to an object plus derived type. */
-function fixOrderDirectionEnum(source) {
-  return replaceExactlyOnce(
-    source,
-    ['export const enum OrderDirection {', '  Asc,', '  Desc,', '}'].join('\n'),
-    [
-      'export const OrderDirection = {',
-      '  Asc: 0,',
-      '  Desc: 1,',
-      '} as const;',
-      'export type OrderDirection = (typeof OrderDirection)[keyof typeof OrderDirection];',
-    ].join('\n'),
-    'the OrderDirection enum',
-  );
-}
-
-/** Converts ExtraPropertyType from a TypeScript enum to an object plus derived type. */
-function fixExtraPropertyTypeEnum(source) {
-  return replaceExactlyOnce(
-    source,
-    [
-      'export enum ExtraPropertyType {',
-      "  text = 'text',",
-      "  number = 'number',",
-      "  //timestamp = 'timestamp',",
-      '}',
-    ].join('\n'),
-    [
-      'export const ExtraPropertyType = {',
-      "  text: 'text',",
-      "  number: 'number',",
-      "  //timestamp = 'timestamp',",
-      '} as const;',
-      'export type ExtraPropertyType = (typeof ExtraPropertyType)[keyof typeof ExtraPropertyType];',
-    ].join('\n'),
-    'the ExtraPropertyType enum',
-  );
-}
-
-/** Applies file-specific fixes needed to compile the upstream file in this package. */
-function applyFileFixes(source, vendoredPath) {
-  if (vendoredPath === 'backend/backend.ts') {
-    return fixBackendImports(source);
-  }
-  if (vendoredPath === 'api/data-storage-search.ts') {
-    return fixOrderDirectionEnum(source);
-  }
-  if (vendoredPath === 'api/extraProperty.ts') {
-    return fixExtraPropertyTypeEnum(source);
-  }
-  return source;
-}
-
 /** Adds the provenance header shown at the top of every generated file. */
 function addProvenanceBanner(source) {
   const shortCommit = upstreamCommit.slice(0, 7);
@@ -264,7 +185,7 @@ function finalizeGeneratedFile(source, vendoredPath) {
 /** Builds the vendored output for one upstream file. */
 function buildVendoredFile(entry, upstreamSource) {
   let output = rewriteImportSpecifiers(upstreamSource, entry.vendoredPath);
-  output = applyFileFixes(output, entry.vendoredPath);
+  output = applyUpstreamPatches(output, entry.vendoredPath);
   output = addProvenanceBanner(output);
   return finalizeGeneratedFile(output, entry.vendoredPath);
 }
@@ -292,12 +213,25 @@ function listFiles(directory) {
   return files.sort();
 }
 
+/** Writes generated content while keeping an existing file's line-ending style. */
+function writeGeneratedFile(targetPath, content) {
+  let lineEnding = '\n';
+  if (fs.existsSync(targetPath)) {
+    const existing = fs.readFileSync(targetPath, 'utf8');
+    if (existing.includes('\r\n')) {
+      lineEnding = '\r\n';
+    }
+  }
+  const output = lineEnding === '\n' ? content : content.replace(/\n/g, '\r\n');
+  fs.writeFileSync(targetPath, output, 'utf8');
+}
+
 /** Writes every generated file and removes stale generated files that are no longer listed. */
 function writeGeneratedFiles(generatedFiles) {
   for (const [vendoredPath, content] of generatedFiles) {
     const targetPath = path.join(vendorDirectory, vendoredPath);
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.writeFileSync(targetPath, content, 'utf8');
+    writeGeneratedFile(targetPath, content);
   }
 
   const allowedFiles = new Set([...generatedFiles.keys(), ...STUB_FILES]);

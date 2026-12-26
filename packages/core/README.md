@@ -100,12 +100,55 @@ example `config: database-not-found: <path>` or
 The resolved configuration is logged to stderr as a single `[core-config] {...}` line for
 debugging, keeping stdout clean for CLI/MCP consumers.
 
+## Database and backend lifecycle
+
+`core` owns one shared SQLite connection and vendored `Backend` instance per process. Consumers
+pass a resolved `CoreConfig` to the lifecycle API instead of opening the database themselves:
+
+- `openBackendAdapter(config, options?)` opens an independent initialized adapter.
+- `getSharedBackend(config, options?)` returns the process-wide adapter. Concurrent calls share
+  the same in-flight open; repeated calls reuse the adapter when `dbPath` and `readOnly` match.
+  The first caller's options win; a different path or mode while an adapter is open fails with
+  `backend: shared-config-conflict: <existing> (<mode>) != <requested> (<mode>)`.
+- `closeSharedBackend()` closes the process-wide adapter, waiting for an in-flight open first and
+  serializing the next open behind the close.
+
+A `BackendAdapter` exposes `config`, `backend` (the vendored instance), `database` (the shared
+Kysely connection), `isClosed` and `close()`. Later core services will add the typed CRUD and
+query operations that the vendored backend does not provide on this adapter.
+
+Opening initializes the backend from the resolved config without running migrations:
+
+- Default mode keeps the upstream backend initialization (WAL pragmas, root-tag ensure, temporary
+  aggregate tables).
+- Read-only mode opens the SQLite handle with `readonly: true`, so writes fail with
+  `SQLITE_READONLY`, and skips the initialization writes.
+- `notifyChange`, `restoreEmpty`, `protocol` and `onWriteRefused` are passed through to the
+  backend; callbacks default to no-ops. `restoreEmpty` stays a stub because backups belong to the
+  Allusion app.
+
+`close()` is idempotent and safe to call concurrently. It stops the backend heartbeat and watcher
+timers and snapshot listeners, clears this session's pending intent, releases a grant owned by
+this session through `closeProtocol()`, and destroys the Kysely connection and SQLite handle. The
+lifecycle adds no process signal handlers: consumers call `closeSharedBackend()` during shutdown.
+
+Tool consumers are external database authors, so the protocol is passed through for short-lived
+claim, write and release sessions without background heartbeat unless a session genuinely needs a
+longer grant; long-lived heartbeat and watcher loops belong to the app-style grant lifecycle.
+Write sessions themselves arrive with the write-coordination feature.
+
+Lifecycle diagnostics log to stderr with a `[core-backend]` prefix and never write to stdout.
+Short error codes are `backend: shared-config-conflict: ...`, `backend: open-failed: ...`,
+`backend: close-failed: ...` and `backend: closed`.
+
 ## Upstream baseline
 
 The Allusion api DTOs, schema types, write protocol and backend are vendored under
 `src/vendor/allusion/` from the recorded `feature/write-grant` commit. Migrations, environment
-config and backups remain the Allusion app's responsibility. See `UPSTREAM.md` for provenance,
-excluded files, local stubs and refresh steps.
+config and backups remain the Allusion app's responsibility. Local adaptations are declared in
+`scripts/upstream-patches/manifest.mjs` with native TypeScript fragments under
+`scripts/upstream-patches/fragments/`, selected through the TypeScript AST; see `UPSTREAM.md` for
+provenance, excluded files, local stubs, seams and refresh steps.
 
 ## Testing notes
 

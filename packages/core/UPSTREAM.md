@@ -46,21 +46,38 @@ values or types imported by the generated modules:
 
 ## Local adaptations applied to generated files
 
-`packages/core/scripts/sync-upstream.mjs` applies only these deterministic changes:
+`packages/core/scripts/sync-upstream.mjs` performs only these generic mechanical changes:
 
 1. Prepends the provenance banner.
 2. Rewrites import specifiers to ESM `.ts` relative paths:
    - `src/*` and `common/*` aliases become relative paths into the vendored tree.
    - Extensionless relative imports gain `.ts`.
-3. Replaces the `require('better-sqlite3')` block in `backend.ts` with an ESM default import.
-4. Replaces the deep Kysely type import `kysely/dist/cjs/parser/update-set-parser` with
-   `import type { UpdateObject } from 'kysely'`.
-5. Converts two TypeScript enums to `as const` objects plus derived types, keeping runtime values:
-   `OrderDirection` (`Asc: 0`, `Desc: 1`) and `ExtraPropertyType` (`text`, `number`).
-6. Normalizes line endings to LF.
+3. Parses upstream text with LF line endings, writes LF on new files and preserves an existing
+   file's line-ending style on rewrite so regenerated files stay clean in Git.
 
-Behavioral changes for the core lifecycle and write sessions belong to later features and must be
-added as deterministic script fixes or documented seams so `--check` keeps detecting drift.
+File-specific changes are declared in `packages/core/scripts/upstream-patches/manifest.mjs` and
+applied as native TypeScript fragments from `packages/core/scripts/upstream-patches/fragments/`
+(see that directory's `README.md`). `sync-upstream.mjs` locates each target with the TypeScript
+compiler API using semantic selectors (imports, enum names, variable statements, class members)
+rather than source-text anchors, and fails loudly when a selection is missing or ambiguous:
+
+- `api-order-direction-enum` — replaces the `OrderDirection` const enum with an object plus
+  derived type, keeping runtime values (`Asc: 0`, `Desc: 1`).
+- `api-extra-property-type-enum` — replaces the `ExtraPropertyType` enum with an object plus
+  derived type, keeping runtime values (`text`, `number`).
+- `backend-kysely-update-object-import` — replaces the deep Kysely type import with
+  `import type { UpdateObject } from 'kysely'`.
+- `backend-sqlite-import` — replaces the upstream `require('better-sqlite3')` variable statements
+  with an ESM default import.
+- `backend-readonly-open` — replaces the commented upstream read-only switch so `init()` opens
+  the SQLite handle with `readonly: mode === 'readonly'`, including its leading comments.
+- `backend-lifecycle-seam` — inserts a marked `BEGIN/END core seam` block before
+  `#readProtocolSnapshot()` with `getDatabase()` (returns the owned Kysely connection for core
+  services) and `destroyDatabase()` (closes the Kysely connection and SQLite handle).
+
+Later lifecycle or write-session changes belong in new or edited manifest entries and fragments
+so `--check` keeps detecting drift; prefer small AST-selected replacements and member insertions
+over replacing whole upstream methods.
 
 ## Refresh procedure
 
@@ -78,7 +95,9 @@ node packages/core/scripts/sync-upstream.mjs
 
 Refresh steps: update `allusion.upstreamCommit` (and related metadata) in
 `packages/core/package.json`, run the write command, review the diff, then run typecheck, tests and
-`--check`. Stub files are kept untouched and checked for existence.
+`--check`. Stub files are kept untouched and checked for existence. If a manifest selection
+fails after an upstream refresh, update the matching entry/fragment under
+`scripts/upstream-patches/` and record seam changes in this file.
 
 ## Baseline contract tests
 
@@ -86,6 +105,8 @@ Refresh steps: update `allusion.upstreamCommit` (and related metadata) in
   helper behavior on temporary databases.
 - `test/coreConfig.test.ts` checks resolving the database path from an installed or portable
   Allusion installation directory.
+- `test/backendAdapter.test.ts` checks the shared lifecycle, close/grant/timer behavior, read-only
+  enforcement and upstream seam behavior on temporary databases.
 
 Tests compile to a throwaway directory under the OS temp folder through
 `packages/core/scripts/run-tests.mjs`; the repository receives no test build output.

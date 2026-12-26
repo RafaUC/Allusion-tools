@@ -131,10 +131,11 @@ export default class Backend implements DataStorage {
     onWriteRefused?: (refusal: WriteRefusal) => void,
   ): Promise<void> {
     console.info(`SQLite3: Initializing database "${dbPath}"...`);
-    // For some reason, if initializing the better-sqlite3 db with readonly true, later when disposing the instance,
-    // it does not remove the WAL files, which is bothersome to leave in the backup directory.
-    //const isReadOnly = mode === 'readonly';
-    const database = new SQLite(dbPath, { timeout: 50000 }); //, readonly: isReadOnly });
+    // Core seam: honor the resolved read-only mode on the SQLite handle itself.
+    const database = new SQLite(dbPath, {
+      timeout: 50000,
+      readonly: mode === 'readonly',
+    });
 
     // HACK Use a padded string to do natural sorting
     database.function('pad_string', { deterministic: true }, PadString);
@@ -411,6 +412,20 @@ export default class Backend implements DataStorage {
       console.error('SQLite: Write grant release failed', error);
     }
   }
+
+  // BEGIN core seam: shared connection access and deterministic close.
+  /** Exposes the owned Kysely connection so core services share this connection. */
+  getDatabase(): Kysely<AllusionDB_SQL> {
+    return this.#db;
+  }
+
+  /** Closes the owned Kysely connection and its underlying SQLite handle. */
+  async destroyDatabase(): Promise<void> {
+    if (this.#db !== undefined) {
+      await this.#db.destroy();
+    }
+  }
+  // END core seam: shared connection access and deterministic close.
 
   async #readProtocolSnapshot(): Promise<ProtocolStateSnapshot> {
     if (!this.#grantRepository) {
