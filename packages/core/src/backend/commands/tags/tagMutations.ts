@@ -1,17 +1,21 @@
-import type { Kysely, Selectable } from 'kysely';
+import type { Kysely } from 'kysely';
 
-import { generateId, type ID } from '../../vendor/allusion/api/id.ts';
+import { generateId, type ID } from '../../../vendor/allusion/api/id.ts';
 import {
-  ROOT_LOCATIONS_TAG_ID,
   ROOT_TAG_ID,
   type TagDTO,
-} from '../../vendor/allusion/api/tag.ts';
-import type { FileDTO } from '../../vendor/allusion/api/file.ts';
-import type { ConditionGroupDTO } from '../../vendor/allusion/api/data-storage-search.ts';
-import type Backend from '../../vendor/allusion/backend/backend.ts';
-import type { AllusionDB_SQL, Tags } from '../../vendor/allusion/backend/schemaTypes.ts';
-
-const SYSTEM_TAG_IDS = new Set<ID>([ROOT_TAG_ID, ROOT_LOCATIONS_TAG_ID]);
+} from '../../../vendor/allusion/api/tag.ts';
+import type { FileDTO } from '../../../vendor/allusion/api/file.ts';
+import type { ConditionGroupDTO } from '../../../vendor/allusion/api/data-storage-search.ts';
+import type Backend from '../../../vendor/allusion/backend/backend.ts';
+import type { AllusionDB_SQL } from '../../../vendor/allusion/backend/schemaTypes.ts';
+import {
+  SYSTEM_TAG_IDS,
+  loadTagState,
+  normalizeBase,
+  type TagRow,
+  type TagState,
+} from './tagSnapshot.ts';
 
 export interface TagCreateInput {
   id?: ID;
@@ -148,28 +152,8 @@ export interface TagPlanResult {
   actions: TagPlanActionResult[];
 }
 
-type TagRow = Selectable<Tags>;
-
-interface TagState {
-  tags: Map<ID, TagRow>;
-  parentByChild: Map<ID, ID>;
-  childrenByParent: Map<ID, ID[]>;
-  impliedByTag: Map<ID, ID[]>;
-  impliedByTarget: Map<ID, ID[]>;
-  implications: Array<{ tagId: ID; impliedTagId: ID }>;
-  aliasesByTag: Map<ID, string[]>;
-}
-
 function tagError(code: string, detail?: string): Error {
   return new Error(detail ? `write: ${code}: ${detail}` : `write: ${code}`);
-}
-
-function normalizeBase(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
 }
 
 function assertNonEmptyString(value: unknown, field: string): string {
@@ -252,84 +236,6 @@ function cleanFileIds(value: unknown): ID[] {
     }
   }
   return fileIds;
-}
-
-function pushToMap(map: Map<ID, ID[]>, key: ID, value: ID): void {
-  const list = map.get(key);
-  if (list === undefined) {
-    map.set(key, [value]);
-  } else {
-    list.push(value);
-  }
-}
-
-async function loadTagState(trx: Kysely<AllusionDB_SQL>): Promise<TagState> {
-  const [tagRows, subTagRows, implicationRows, aliasRows] = await Promise.all([
-    trx
-      .selectFrom('tags')
-      .select([
-        'id',
-        'name',
-        'dateAdded',
-        'color',
-        'isHidden',
-        'isVisibleInherited',
-        'isHeader',
-        'description',
-        'fileCount',
-        'isFileCountDirty',
-      ])
-      .execute(),
-    trx
-      .selectFrom('subTags')
-      .select(['tagId', 'subTagId', 'idx'])
-      .orderBy('tagId')
-      .orderBy('idx')
-      .execute(),
-    trx
-      .selectFrom('tagImplications')
-      .select(['tagId', 'impliedTagId'])
-      .execute(),
-    trx
-      .selectFrom('tagAliases')
-      .select(['tagId', 'alias'])
-      .execute(),
-  ]);
-
-  const tags = new Map<ID, TagRow>();
-  const parentByChild = new Map<ID, ID>();
-  const childrenByParent = new Map<ID, ID[]>();
-  const impliedByTag = new Map<ID, ID[]>();
-  const impliedByTarget = new Map<ID, ID[]>();
-  const aliasesByTag = new Map<ID, string[]>();
-
-  for (const row of tagRows) {
-    tags.set(row.id, row as TagRow);
-  }
-  for (const row of subTagRows) {
-    parentByChild.set(row.subTagId, row.tagId);
-    pushToMap(childrenByParent, row.tagId, row.subTagId);
-  }
-  for (const row of implicationRows) {
-    pushToMap(impliedByTag, row.tagId, row.impliedTagId);
-    pushToMap(impliedByTarget, row.impliedTagId, row.tagId);
-  }
-  for (const row of aliasRows) {
-    pushToMap(aliasesByTag, row.tagId, row.alias);
-  }
-
-  return {
-    tags,
-    parentByChild,
-    childrenByParent,
-    impliedByTag,
-    impliedByTarget,
-    implications: implicationRows.map((row) => ({
-      tagId: row.tagId,
-      impliedTagId: row.impliedTagId,
-    })),
-    aliasesByTag,
-  };
 }
 
 function assertNoTagTermCollisions(

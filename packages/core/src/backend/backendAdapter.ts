@@ -30,20 +30,38 @@ import {
   assignTagToFilesInTransaction,
   createTagInTransaction,
   deleteTagInTransaction,
+  getTagClosure,
+  getTagContext,
+  getTagOverview,
+  getTagTree,
+  getTagsContext,
+  listTags,
   mergeTagsInTransaction,
   moveTagInTransaction,
   recountTagsInTransaction,
   removeTagFromFilesInTransaction,
   updateTagInTransaction,
   type ApplyTagPlanInput,
+  type ListTagsOptions,
+  type ListTagsResult,
   type RecountTagsOptions,
   type RecountTagsResult,
+  type TagClosureResult,
+  type TagContextOptions,
+  type TagContextResult,
   type TagCreateInput,
   type TagMergeInput,
   type TagMoveInput,
+  type TagOverviewOptions,
+  type TagOverviewResult,
   type TagPlanResult,
+  type TagQueryRef,
+  type TagTreeOptions,
+  type TagTreeResult,
   type TagUpdateInput,
-} from './commands/tags.ts';
+  type TagsContextOptions,
+  type TagsContextResult,
+} from './commands/tags/index.ts';
 import {
   WriteProtocolAdapter,
   resolveProtocolOptions,
@@ -310,6 +328,48 @@ export class BackendAdapter {
   async readTagPalettes(): Promise<TagPaletteDTO[]> {
     this.#requireOpen();
     return this.backend.fetchTagPalettes();
+  }
+
+  /** Lists tags with hierarchy paths, filters and pagination. */
+  async listTags(options: ListTagsOptions = {}): Promise<ListTagsResult> {
+    this.#requireOpen();
+    return listTags(this.backend.getDatabase(), options);
+  }
+
+  /** Reads a depth-bounded nested tag tree. */
+  async getTagTree(options: TagTreeOptions = {}): Promise<TagTreeResult> {
+    this.#requireOpen();
+    return getTagTree(this.backend.getDatabase(), options);
+  }
+
+  /**
+   * Reads context for every tag matching the reference. Name/alias collisions return all
+   * matches rather than rejecting as ambiguous.
+   */
+  async getTagContext(
+    tag: TagQueryRef,
+    options: TagContextOptions = {},
+  ): Promise<TagContextResult> {
+    this.#requireOpen();
+    return getTagContext(this.backend.getDatabase(), tag, options);
+  }
+
+  /** Reads a bounded category overview from the tag hierarchy. */
+  async getTagOverview(options: TagOverviewOptions = {}): Promise<TagOverviewResult> {
+    this.#requireOpen();
+    return getTagOverview(this.backend.getDatabase(), options);
+  }
+
+  /** Resolves a batch of tag references to compact, budgeted context entries. */
+  async getTagsContext(options: TagsContextOptions): Promise<TagsContextResult> {
+    this.#requireOpen();
+    return getTagsContext(this.backend.getDatabase(), options);
+  }
+
+  /** Expands a tag into descendant subtags and tags that transitively imply it. */
+  async getTagClosure(tagId: ID): Promise<TagClosureResult> {
+    this.#requireOpen();
+    return getTagClosure(this.backend.getDatabase(), tagId);
   }
 
   /** Creates a tag in the hierarchy, validating names, aliases, implications and cycles. */

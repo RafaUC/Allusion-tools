@@ -114,6 +114,29 @@ references are plan-local, unique and must be declared by an earlier `create`; d
 returns the same action result shape with `dryRun: true` and `applied: false` after rolling
 back without persistence, dirty marks or change notifications.
 
+### Tag exploration and context queries
+
+`BackendAdapter` also exposes read-only tag queries: `listTags(options?)`, `getTagTree(options?)`,
+`getTagContext(tag, options?)`, `getTagOverview(options?)`, `getTagsContext(options)` and
+`getTagClosure(tagId)`. Queries require an open adapter, work in read-only mode and never write,
+mark dirty or notify.
+
+- `listTags` returns path-decorated tags with IDs/parent/subtree/name/description filters,
+  system-tag toggle and deterministic pagination (`total`, `truncated`, `offset`, `tags`).
+- `getTagTree` returns a depth-bounded tree with `totalNodes` and `truncated` metadata.
+- `getTagContext` resolves IDs, names or aliases and returns context for every match, including
+  path, parent, ancestors, siblings, children, co-occurring tags (explicit file tags), scored
+  candidates, candidate reasons and alias collisions. Name or alias collisions return all
+  matching tags so callers can decide which one applies.
+- `getTagOverview` builds a compact category guide with bounded depth, results, aliases,
+  descriptions and large-sibling-group skipping, reporting skipped groups and truncation.
+- `getTagsContext` resolves a batch of names/aliases/IDs to compact entries (all matches per
+  query), returning missing queries with candidate hints and enforcing a deterministic total
+  character budget with truncation metadata.
+- `getTagClosure` expands a tag to its descendant subtags and tags that transitively imply it.
+
+Tag query errors use `read: invalid-input`, `read: tag-not-found` and `backend: closed`.
+
 ## Upstream baseline
 
 Allusion api DTOs, schema types, write protocol and backend are vendored under
