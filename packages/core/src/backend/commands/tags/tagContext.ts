@@ -7,6 +7,7 @@ import {
   SYSTEM_TAG_IDS,
   buildTagPathMap,
   clampOption,
+  collectTagClosureIds,
   formatTagPath,
   loadTagState,
   normalizeBase,
@@ -879,24 +880,8 @@ export async function getTagClosure(
   if (!state.tags.has(safeTagId)) {
     throw readTagError('tag-not-found', safeTagId);
   }
-  const seen = new Set<ID>([safeTagId]);
-  const tagIds: ID[] = [safeTagId];
-  const queue: ID[] = [safeTagId];
-  let head = 0;
-  while (head < queue.length) {
-    const currentId = queue[head] as ID;
-    head += 1;
-    const nextIds = [
-      ...(state.childrenByParent.get(currentId) ?? []),
-      ...(state.impliedByTarget.get(currentId) ?? []),
-    ];
-    for (const nextId of nextIds) {
-      if (!seen.has(nextId)) {
-        seen.add(nextId);
-        tagIds.push(nextId);
-        queue.push(nextId);
-      }
-    }
-  }
-  return { tagId: safeTagId, tagIds };
+  return {
+    tagId: safeTagId,
+    tagIds: collectTagClosureIds(state, safeTagId),
+  };
 }

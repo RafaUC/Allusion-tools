@@ -137,6 +137,34 @@ mark dirty or notify.
 
 Tag query errors use `read: invalid-input`, `read: tag-not-found` and `backend: closed`.
 
+### Remaining domain interfaces and mutations
+
+`BackendAdapter` also exposes the remaining non-raw-SQL domain surface aligned with the
+guarded-write architecture:
+
+- Diagnostics/maintenance: `getDatabaseInfo()`, `getDatabaseSchema(options?)`,
+  `getLibraryStats()` and `optimizeDatabase({ vacuum? })`. Diagnostics are read-only and
+  parameterized; maintenance runs under a write grant.
+- Files: `listFiles(options?)` adds typed selector filtering (name/path/extension/location/
+  directory/tags/untagged/criteria), ordering and offset pagination; `getFile({ id?, absolutePath? })`
+  resolves tag names, virtual location tags and extra-property details; `updateFile` changes
+  `tagSorting`; `deleteFiles` removes explicit DB file records; `setFileTags` atomically replaces
+  explicit tags on explicit files (existing `assignTagToFiles`/`removeTagFromFiles` cover add/remove).
+  Bulk file mutations accept optional `dryRun`.
+- Extra properties: `createExtraProperty`, `updateExtraProperty`, `deleteExtraProperties` and
+  `setExtraPropertyValues` (typed value or `null` to clear on explicit files). Type changes are
+  rejected while values exist.
+- Tag palettes: `createTagPalette`, `updateTagPalette`, `deleteTagPalettes` with ordered tag
+  items and duplicate tag support.
+- Saved searches: `createSavedSearch`, `updateSavedSearch`, `deleteSavedSearches` with validated
+  criteria trees and normalized `Date` values.
+- Location relations: `setLocationTags(nodeId, tagIds)` replaces `location_tags` for an existing
+  node without touching the location tree.
+
+All new mutations use the guarded write path (grant check, rollback, one commit notification) and
+reject with `write: <code>` errors; reads require an open adapter and work read-only. Raw SQL
+tools, location tree mutations, backups/restore and schema migrations are intentionally excluded.
+
 ## Upstream baseline
 
 Allusion api DTOs, schema types, write protocol and backend are vendored under

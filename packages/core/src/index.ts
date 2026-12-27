@@ -24,6 +24,50 @@ export type {
   WriteSessionOptions,
 } from './backend/writeProtocolAdapter.ts';
 export type {
+  DatabaseColumnSchema,
+  DatabaseForeignKeySchema,
+  DatabaseIndexSchema,
+  DatabaseInfo,
+  DatabaseSchema,
+  DatabaseSchemaOptions,
+  DatabaseTableSchema,
+  LibraryStats,
+  OptimizeDatabaseOptions,
+  OptimizeDatabaseResult,
+} from './backend/commands/database/index.ts';
+export type {
+  ExtraPropertyCreateInput,
+  ExtraPropertyUpdateInput,
+  SetExtraPropertyValuesInput,
+  SetExtraPropertyValuesResult,
+} from './backend/commands/extraProperties/index.ts';
+export type {
+  DeleteFilesResult,
+  DryRunMutationOptions,
+  FileCriteria,
+  FileCriteriaCondition,
+  FileCriteriaGroup,
+  FileDetails,
+  FileExtraPropertyDetail,
+  FileListItem,
+  FileListOptions,
+  FileListResult,
+  FileLookupInput,
+  FileOrderField,
+  FileTagDetail,
+  FileUpdateInput,
+  FileVirtualLocationTag,
+  SetFileTagsResult,
+} from './backend/commands/files/index.ts';
+export type {
+  SavedSearchCreateInput,
+  SavedSearchUpdateInput,
+} from './backend/commands/savedSearches/index.ts';
+export type {
+  TagPaletteCreateInput,
+  TagPaletteUpdateInput,
+} from './backend/commands/tagPalettes/index.ts';
+export type {
   ApplyTagPlanInput,
   ListTagsOptions,
   ListTagsResult,

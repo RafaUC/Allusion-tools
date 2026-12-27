@@ -6,25 +6,76 @@ import {
   type ConditionGroupDTO,
   type Cursor,
   type ExtraPropertyDTO,
+  type ExtraPropertyType,
+  type ExtraPropertyValue,
   type FileDTO,
   type FileSearchDTO,
   type ID,
-  type IDateSearchCriteria,
   type LocationDTO,
   type OrderBy,
   type PaginationDirection,
-  type SearchCriteria,
-  type SearchGroupDTO,
   type TagDTO,
   type TagPaletteDTO,
 } from '../dto.ts';
-import { parseDateValue } from '../serialization.ts';
 import Backend from '../vendor/allusion/backend/backend.ts';
 import type { AllusionDB_SQL } from '../vendor/allusion/backend/schemaTypes.ts';
 import type {
   ProtocolInitOptions,
   WriteRefusal,
 } from '../vendor/allusion/backend/writeProtocol.ts';
+import {
+  getDatabaseInfo,
+  getDatabaseSchema,
+  getLibraryStats,
+  optimizeDatabase,
+  type DatabaseInfo,
+  type DatabaseSchema,
+  type DatabaseSchemaOptions,
+  type LibraryStats,
+  type OptimizeDatabaseOptions,
+  type OptimizeDatabaseResult,
+} from './commands/database/index.ts';
+import {
+  createExtraPropertyInTransaction,
+  deleteExtraPropertiesInTransaction,
+  setExtraPropertyValuesInTransaction,
+  updateExtraPropertyInTransaction,
+  type ExtraPropertyCreateInput,
+  type ExtraPropertyUpdateInput,
+  type SetExtraPropertyValuesInput,
+  type SetExtraPropertyValuesResult,
+} from './commands/extraProperties/index.ts';
+import {
+  deleteFilesInTransaction,
+  getFileDetails,
+  listFiles,
+  setFileTagsInTransaction,
+  updateFileInTransaction,
+  type DeleteFilesResult,
+  type DryRunMutationOptions,
+  type FileDetails,
+  type FileListOptions,
+  type FileListResult,
+  type FileLookupInput,
+  type FileUpdateInput,
+  type SetFileTagsResult,
+} from './commands/files/index.ts';
+import { setLocationTagsInTransaction } from './commands/locations/index.ts';
+import {
+  createSavedSearchInTransaction,
+  deleteSavedSearchesInTransaction,
+  normalizeSavedSearchDates,
+  updateSavedSearchInTransaction,
+  type SavedSearchCreateInput,
+  type SavedSearchUpdateInput,
+} from './commands/savedSearches/index.ts';
+import {
+  createTagPaletteInTransaction,
+  deleteTagPalettesInTransaction,
+  updateTagPaletteInTransaction,
+  type TagPaletteCreateInput,
+  type TagPaletteUpdateInput,
+} from './commands/tagPalettes/index.ts';
 import {
   applyTagPlanInTransaction,
   assignTagToFilesInTransaction,
@@ -130,48 +181,6 @@ function fileReadArguments(options: FileReadOptions): [
     options.cursor,
     options.extraPropertyID,
   ];
-}
-
-function normalizeSearchGroup(group: SearchGroupDTO): SearchGroupDTO {
-  return {
-    id: group.id,
-    name: group.name,
-    conjunction: group.conjunction,
-    children: group.children.map((child) =>
-      'children' in child ? normalizeSearchGroup(child) : normalizeSearchCriteria(child),
-    ),
-  };
-}
-
-function normalizeSearchCriteria(criteria: SearchCriteria): SearchCriteria {
-  if (criteria.valueType !== 'date' || criteria.value instanceof Date) {
-    return criteria;
-  }
-  return {
-    ...(criteria as IDateSearchCriteria),
-    value: parseStoredSearchDate(criteria.value),
-  };
-}
-
-function parseStoredSearchDate(value: unknown): Date {
-  if (typeof value === 'number') {
-    return new Date(value);
-  }
-  if (typeof value === 'string') {
-    let parsed: unknown = value.trim();
-    try {
-      parsed = JSON.parse(value);
-    } catch {
-      // Plain unquoted ISO strings are accepted as stored text.
-    }
-    if (typeof parsed === 'number') {
-      return new Date(parsed);
-    }
-    if (typeof parsed === 'string') {
-      return parseDateValue(parsed);
-    }
-  }
-  throw new Error(`json: invalid-date: ${String(value)}`);
 }
 
 /** Returns a readable message from an unknown thrown value. */
@@ -311,11 +320,7 @@ export class BackendAdapter {
   /** Reads saved searches as DTOs with stored date criteria normalized to Dates. */
   async readSearches(): Promise<FileSearchDTO[]> {
     this.#requireOpen();
-    const searches = await this.backend.fetchSearches();
-    return searches.map((search) => ({
-      ...search,
-      rootGroup: normalizeSearchGroup(search.rootGroup),
-    }));
+    return normalizeSavedSearchDates(await this.backend.fetchSearches());
   }
 
   /** Reads extra property definitions as DTOs. */
@@ -372,10 +377,240 @@ export class BackendAdapter {
     return getTagClosure(this.backend.getDatabase(), tagId);
   }
 
+  /** Reads database file metadata, SQLite settings, migrations and row counts. */
+  async getDatabaseInfo(): Promise<DatabaseInfo> {
+    this.#requireOpen();
+    return getDatabaseInfo(this.backend.getDatabase(), this.config.dbPath);
+  }
+
+  /** Reads table/view columns, foreign keys, indexes and DDL metadata. */
+  async getDatabaseSchema(options: DatabaseSchemaOptions = {}): Promise<DatabaseSchema> {
+    this.#requireOpen();
+    return getDatabaseSchema(this.backend.getDatabase(), options);
+  }
+
+  /** Reads library counts, file/tag summaries and relation orphan counts. */
+  async getLibraryStats(): Promise<LibraryStats> {
+    this.#requireOpen();
+    return getLibraryStats(this.backend.getDatabase());
+  }
+
+  /** Lists files with typed selector filters, ordering and offset pagination. */
+  async listFiles(options: FileListOptions = {}): Promise<FileListResult> {
+    this.#requireOpen();
+    return listFiles(this.backend.getDatabase(), options);
+  }
+
+  /** Reads one file with resolved tag names, virtual location tags and extra-property details. */
+  async getFile(input: FileLookupInput): Promise<FileDetails> {
+    this.#requireOpen();
+    return getFileDetails(this.backend.getDatabase(), input);
+  }
+
+  /** Updates editable file fields, currently tagSorting. */
+  async updateFile(fileId: ID, input: FileUpdateInput): Promise<FileDTO> {
+    return this.#runGuardedMutation(
+      { operation: 'updateFile', entity: 'files', ids: [fileId], count: 1 },
+      (trx) => updateFileInTransaction(trx, fileId, input),
+    );
+  }
+
+  /** Deletes explicit file records (not disk files) and cleans relation rows. */
+  async deleteFiles(
+    fileIds: readonly ID[],
+    options: DryRunMutationOptions = {},
+  ): Promise<DeleteFilesResult> {
+    const ids = Array.isArray(fileIds) ? [...fileIds] : [];
+    const dryRun =
+      typeof options === 'object' && options !== null && options.dryRun === true;
+    return this.#runGuardedMutation(
+      {
+        operation: 'deleteFiles',
+        entity: 'files',
+        ids,
+        count: ids.length,
+        ...(dryRun ? { dryRun: true } : {}),
+      },
+      (trx) => deleteFilesInTransaction(this.backend, trx, fileIds, options),
+    );
+  }
+
+  /** Atomically replaces explicit file tags for the given explicit files. */
+  async setFileTags(
+    fileIds: readonly ID[],
+    tagIds: readonly ID[],
+    options: DryRunMutationOptions = {},
+  ): Promise<SetFileTagsResult> {
+    const ids = Array.isArray(fileIds) ? [...fileIds] : [];
+    const dryRun =
+      typeof options === 'object' && options !== null && options.dryRun === true;
+    return this.#runGuardedMutation(
+      {
+        operation: 'setFileTags',
+        entity: 'file_tags',
+        ids,
+        count: ids.length,
+        ...(dryRun ? { dryRun: true } : {}),
+      },
+      (trx) => setFileTagsInTransaction(trx, fileIds, tagIds, options),
+    );
+  }
+
+  /** Creates an extra-property definition. */
+  async createExtraProperty(input: ExtraPropertyCreateInput): Promise<ExtraPropertyDTO> {
+    const ids =
+      typeof input?.id === 'string' && input.id.length > 0 ? [input.id] : [];
+    return this.#runGuardedMutation(
+      { operation: 'createExtraProperty', entity: 'extra_properties', ids, count: 1 },
+      (trx) => createExtraPropertyInTransaction(this.backend, trx, input),
+    );
+  }
+
+  /** Updates an extra-property definition. */
+  async updateExtraProperty(
+    id: ID,
+    input: ExtraPropertyUpdateInput,
+  ): Promise<ExtraPropertyDTO> {
+    return this.#runGuardedMutation(
+      { operation: 'updateExtraProperty', entity: 'extra_properties', ids: [id], count: 1 },
+      (trx) => updateExtraPropertyInTransaction(this.backend, trx, id, input),
+    );
+  }
+
+  /** Deletes extra-property definitions and their stored values. */
+  async deleteExtraProperties(ids: readonly ID[]): Promise<void> {
+    const list = Array.isArray(ids) ? [...ids] : [];
+    return this.#runGuardedMutation(
+      {
+        operation: 'deleteExtraProperties',
+        entity: 'extra_properties',
+        ids: list,
+        count: list.length,
+      },
+      () => deleteExtraPropertiesInTransaction(this.backend, ids),
+    );
+  }
+
+  /** Sets or clears one typed extra-property value on explicit files. */
+  async setExtraPropertyValues(
+    input: SetExtraPropertyValuesInput,
+  ): Promise<SetExtraPropertyValuesResult> {
+    const ids =
+      Array.isArray(input?.fileIds) ? [...input.fileIds] : [];
+    const dryRun = input?.dryRun === true;
+    return this.#runGuardedMutation(
+      {
+        operation: 'setExtraPropertyValues',
+        entity: 'ep_values',
+        ids,
+        count: ids.length,
+        ...(dryRun ? { dryRun: true } : {}),
+      },
+      (trx) => setExtraPropertyValuesInTransaction(this.backend, trx, input),
+    );
+  }
+
+  /** Creates a tag palette with ordered tag items. */
+  async createTagPalette(input: TagPaletteCreateInput): Promise<TagPaletteDTO> {
+    const ids =
+      typeof input?.id === 'string' && input.id.length > 0 ? [input.id] : [];
+    return this.#runGuardedMutation(
+      { operation: 'createTagPalette', entity: 'tag_palettes', ids, count: 1 },
+      (trx) => createTagPaletteInTransaction(this.backend, trx, input),
+    );
+  }
+
+  /** Updates a tag palette and optionally replaces its ordered tag items. */
+  async updateTagPalette(
+    id: ID,
+    input: TagPaletteUpdateInput,
+  ): Promise<TagPaletteDTO> {
+    return this.#runGuardedMutation(
+      { operation: 'updateTagPalette', entity: 'tag_palettes', ids: [id], count: 1 },
+      (trx) => updateTagPaletteInTransaction(this.backend, trx, id, input),
+    );
+  }
+
+  /** Deletes tag palettes and their palette items. */
+  async deleteTagPalettes(ids: readonly ID[]): Promise<void> {
+    const list = Array.isArray(ids) ? [...ids] : [];
+    return this.#runGuardedMutation(
+      {
+        operation: 'deleteTagPalettes',
+        entity: 'tag_palettes',
+        ids: list,
+        count: list.length,
+      },
+      () => deleteTagPalettesInTransaction(this.backend, ids),
+    );
+  }
+
+  /** Creates a saved search with its criteria tree. */
+  async createSavedSearch(input: SavedSearchCreateInput): Promise<FileSearchDTO> {
+    const ids =
+      typeof input?.id === 'string' && input.id.length > 0 ? [input.id] : [];
+    return this.#runGuardedMutation(
+      { operation: 'createSavedSearch', entity: 'searches', ids, count: 1 },
+      (trx) => createSavedSearchInTransaction(this.backend, trx, input),
+    );
+  }
+
+  /** Updates a saved search and optionally replaces its criteria tree. */
+  async updateSavedSearch(
+    id: ID,
+    input: SavedSearchUpdateInput,
+  ): Promise<FileSearchDTO> {
+    return this.#runGuardedMutation(
+      { operation: 'updateSavedSearch', entity: 'searches', ids: [id], count: 1 },
+      (trx) => updateSavedSearchInTransaction(this.backend, trx, id, input),
+    );
+  }
+
+  /** Deletes saved searches with their groups and criteria. */
+  async deleteSavedSearches(ids: readonly ID[]): Promise<void> {
+    const list = Array.isArray(ids) ? [...ids] : [];
+    return this.#runGuardedMutation(
+      {
+        operation: 'deleteSavedSearches',
+        entity: 'searches',
+        ids: list,
+        count: list.length,
+      },
+      (trx) => deleteSavedSearchesInTransaction(this.backend, trx, ids),
+    );
+  }
+
+  /** Replaces tags attached to an existing location node (location_tags only). */
+  async setLocationTags(nodeId: ID, tagIds: readonly ID[]): Promise<void> {
+    return this.#runGuardedMutation(
+      {
+        operation: 'setLocationTags',
+        entity: 'location_tags',
+        ids: [nodeId],
+        count: Array.isArray(tagIds) ? tagIds.length : 0,
+      },
+      (trx) => setLocationTagsInTransaction(trx, nodeId, tagIds),
+    );
+  }
+
+  /** Runs SQLite optimize and optional VACUUM under write-grant ownership. */
+  async optimizeDatabase(
+    options: OptimizeDatabaseOptions = {},
+  ): Promise<OptimizeDatabaseResult> {
+    this.#requireOpen();
+    const protocol = this.#requireProtocolAdapter();
+    return protocol.withWriteSession({}, async () => {
+      const result = await optimizeDatabase(this.backend.getDatabase(), options);
+      this.backend.markQueryDirty();
+      this.#emitChange();
+      return result;
+    });
+  }
+
   /** Creates a tag in the hierarchy, validating names, aliases, implications and cycles. */
   async createTag(input: TagCreateInput): Promise<TagDTO> {
     const ids = typeof input.id === 'string' && input.id.length > 0 ? [input.id] : [];
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       { operation: 'createTag', entity: 'tags', ids, count: 1 },
       (trx) => createTagInTransaction(this.backend, trx, input),
     );
@@ -383,7 +618,7 @@ export class BackendAdapter {
 
   /** Updates scalar fields and optionally replaces aliases and implied tags. */
   async updateTag(tagId: ID, input: TagUpdateInput): Promise<TagDTO> {
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       { operation: 'updateTag', entity: 'tags', ids: [tagId], count: 1 },
       (trx) => updateTagInTransaction(this.backend, trx, tagId, input),
     );
@@ -391,7 +626,7 @@ export class BackendAdapter {
 
   /** Moves a tag to a new parent and optional sibling position. */
   async moveTag(tagId: ID, input: TagMoveInput): Promise<TagDTO> {
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       { operation: 'moveTag', entity: 'tags', ids: [tagId], count: 1 },
       (trx) => moveTagInTransaction(this.backend, trx, tagId, input),
     );
@@ -399,7 +634,7 @@ export class BackendAdapter {
 
   /** Deletes a tag and its subtree, cascading related rows. */
   async deleteTag(tagId: ID): Promise<void> {
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       { operation: 'deleteTag', entity: 'tags', ids: [tagId], count: 1 },
       (trx) => deleteTagInTransaction(this.backend, trx, tagId),
     );
@@ -407,7 +642,7 @@ export class BackendAdapter {
 
   /** Merges one leaf tag into another, moving its relations and optional aliases. */
   async mergeTags(input: TagMergeInput): Promise<TagDTO> {
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       {
         operation: 'mergeTags',
         entity: 'tags',
@@ -421,7 +656,7 @@ export class BackendAdapter {
   /** Assigns a tag to explicit files. */
   async assignTagToFiles(tagId: ID, fileIds: readonly ID[]): Promise<void> {
     const ids = Array.isArray(fileIds) ? [...fileIds] : [];
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       {
         operation: 'assignTagToFiles',
         entity: 'file_tags',
@@ -435,7 +670,7 @@ export class BackendAdapter {
   /** Removes a tag from explicit files. */
   async removeTagFromFiles(tagId: ID, fileIds: readonly ID[]): Promise<void> {
     const ids = Array.isArray(fileIds) ? [...fileIds] : [];
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       {
         operation: 'removeTagFromFiles',
         entity: 'file_tags',
@@ -449,7 +684,7 @@ export class BackendAdapter {
   /** Recomputes cached file counts and clears their dirty flags. */
   async recountTags(options: RecountTagsOptions = {}): Promise<RecountTagsResult> {
     const ids = Array.isArray(options.ids) ? [...options.ids] : [];
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       {
         operation: 'recountTags',
         entity: 'tags',
@@ -464,7 +699,7 @@ export class BackendAdapter {
   async applyTagPlan(input: ApplyTagPlanInput): Promise<TagPlanResult> {
     const dryRun = input.dryRun === true;
     const actionCount = Array.isArray(input.actions) ? input.actions.length : 0;
-    return this.#runTagMutation(
+    return this.#runGuardedMutation(
       {
         operation: 'applyTagPlan',
         entity: 'tags',
@@ -565,7 +800,7 @@ export class BackendAdapter {
     }
   }
 
-  async #runTagMutation<T>(
+  async #runGuardedMutation<T>(
     options: GuardedWriteOptions,
     action: (trx: Kysely<AllusionDB_SQL>) => Promise<T>,
   ): Promise<T> {

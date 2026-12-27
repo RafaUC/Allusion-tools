@@ -12,6 +12,7 @@ import type { AllusionDB_SQL } from '../../../vendor/allusion/backend/schemaType
 import {
   SYSTEM_TAG_IDS,
   loadTagState,
+  markRelatedTagsDirty,
   normalizeBase,
   type TagRow,
   type TagState,
@@ -454,49 +455,6 @@ async function placeTagInHierarchy(
     .insertInto('subTags')
     .values({ tagId: parentId, subTagId: childId, idx: position })
     .execute();
-}
-
-async function markRelatedTagsDirty(
-  trx: Kysely<AllusionDB_SQL>,
-  seedIds: readonly ID[],
-): Promise<void> {
-  const state = await loadTagState(trx);
-  const affected = new Set<ID>();
-  const queue = seedIds.filter((id) => state.tags.has(id));
-  let head = 0;
-  while (head < queue.length) {
-    const id = queue[head] as ID;
-    head += 1;
-    if (affected.has(id)) {
-      continue;
-    }
-    affected.add(id);
-    const parentId = state.parentByChild.get(id);
-    if (parentId !== undefined && !affected.has(parentId)) {
-      queue.push(parentId);
-    }
-    for (const impliedId of state.impliedByTag.get(id) ?? []) {
-      if (!affected.has(impliedId)) {
-        queue.push(impliedId);
-      }
-    }
-    for (const implyingId of state.impliedByTarget.get(id) ?? []) {
-      if (!affected.has(implyingId)) {
-        queue.push(implyingId);
-      }
-    }
-  }
-
-  const dirtyIds = Array.from(affected).filter(
-    (id) => !SYSTEM_TAG_IDS.has(id) && state.tags.has(id),
-  );
-  if (dirtyIds.length > 0) {
-    await trx
-      .updateTable('tags')
-      .set({ isFileCountDirty: 1 })
-      .where('id', 'in', dirtyIds)
-      .execute();
-  }
 }
 
 async function fetchTagDto(

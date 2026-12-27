@@ -206,3 +206,75 @@ export function tagWithPath(
     depth: Math.max(0, path.length - 1),
   };
 }
+
+/** Expands a tag to descendants and transitive tags that imply it, seed first. */
+export function collectTagClosureIds(state: TagState, tagId: ID): ID[] {
+  const seen = new Set<ID>([tagId]);
+  const tagIds: ID[] = [tagId];
+  const queue: ID[] = [tagId];
+  let head = 0;
+  while (head < queue.length) {
+    const currentId = queue[head] as ID;
+    head += 1;
+    const nextIds = [
+      ...(state.childrenByParent.get(currentId) ?? []),
+      ...(state.impliedByTarget.get(currentId) ?? []),
+    ];
+    for (const nextId of nextIds) {
+      if (!seen.has(nextId)) {
+        seen.add(nextId);
+        tagIds.push(nextId);
+        queue.push(nextId);
+      }
+    }
+  }
+  return tagIds;
+}
+
+/**
+ * Marks the tags and every related tag whose cached file count may depend on them
+ * (ancestors and implication relatives), excluding system roots. Returns updated ids.
+ */
+export async function markRelatedTagsDirty(
+  db: Kysely<AllusionDB_SQL>,
+  seedIds: readonly ID[],
+): Promise<ID[]> {
+  const state = await loadTagState(db);
+  const affected = new Set<ID>();
+  const queue = seedIds.filter((id) => state.tags.has(id));
+  let head = 0;
+  while (head < queue.length) {
+    const id = queue[head] as ID;
+    head += 1;
+    if (affected.has(id)) {
+      continue;
+    }
+    affected.add(id);
+    const parentId = state.parentByChild.get(id);
+    if (parentId !== undefined && !affected.has(parentId)) {
+      queue.push(parentId);
+    }
+    for (const impliedId of state.impliedByTag.get(id) ?? []) {
+      if (!affected.has(impliedId)) {
+        queue.push(impliedId);
+      }
+    }
+    for (const implyingId of state.impliedByTarget.get(id) ?? []) {
+      if (!affected.has(implyingId)) {
+        queue.push(implyingId);
+      }
+    }
+  }
+
+  const dirtyIds = Array.from(affected).filter(
+    (id) => !SYSTEM_TAG_IDS.has(id) && state.tags.has(id),
+  );
+  if (dirtyIds.length > 0) {
+    await db
+      .updateTable('tags')
+      .set({ isFileCountDirty: 1 })
+      .where('id', 'in', dirtyIds)
+      .execute();
+  }
+  return dirtyIds;
+}
