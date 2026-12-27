@@ -8,7 +8,17 @@
   "engines": {
     "node": ">=22"
   },
+  "scripts": {
+    "build": "node scripts/compile.mjs build",
+    "typecheck": "node scripts/compile.mjs typecheck",
+    "test": "node scripts/run-tests.mjs",
+    "start": "node dist/server.js"
+  },
   "dependencies": {
     "@allusion-tools/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.3",
+    "typescript": "^6.0.3"
   }
 }

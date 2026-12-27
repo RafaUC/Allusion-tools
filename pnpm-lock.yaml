@@ -215,6 +215,13 @@ importers:
       '@allusion-tools/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^25.9.3
+        version: 25.9.13
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/tagging-service:
     dependencies:
