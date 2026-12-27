@@ -1,6 +1,6 @@
 # `@allusion-tools/core`
 
-Private internal library for the Allusion tools workspace (`cli`, `mcp`, `tagging-service`).
+Private internal library for the Allusion tools workspace (`mcp`, `tagging-service`).
 It is not published to npm or any registry. Node 22+ and pnpm 12.23.x are required.
 
 ## Scripts

@@ -185,12 +185,6 @@ importers:
 
   .: {}
 
-  packages/cli:
-    dependencies:
-      '@allusion-tools/core':
-        specifier: workspace:*
-        version: link:../core
-
   packages/core:
     dependencies:
       better-sqlite3:

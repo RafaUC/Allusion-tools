@@ -455,7 +455,7 @@ function resolveReadOnly(
   return { readOnly: false, readOnlySource: 'default' };
 }
 
-/** Logs the resolved configuration to stderr so stdout stays clean for CLI/MCP consumers. */
+/** Logs the resolved configuration to stderr so stdout stays clean for MCP consumers. */
 function logResolvedConfig(config: CoreConfig): void {
   console.error(`[core-config] ${JSON.stringify(config)}`);
 }

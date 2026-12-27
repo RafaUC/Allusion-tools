@@ -116,7 +116,6 @@ test('publishes a coherent runtime surface without raw SQL or backup APIs', () =
 test('keeps the repository and workspace packages private', () => {
   const manifests = [
     'package.json',
-    '../cli/package.json',
     '../mcp/package.json',
     '../tagging-service/package.json',
     '../../package.json',
