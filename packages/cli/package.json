@@ -1,6 +1,7 @@
 {
   "name": "@allusion-tools/cli",
   "version": "0.1.0",
+  "private": true,
   "description": "Command-line interface for Allusion tools",
   "license": "GPL-3.0-only",
   "type": "module",
