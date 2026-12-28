@@ -490,6 +490,91 @@ test('returns compact batch context with collisions, missing candidates and budg
   }
 });
 
+test('validates tag names, aliases and ids with canonical matches and missing candidates', async () => {
+  const fixture = createAllusionFixture();
+  let adapter: BackendAdapter | undefined;
+  try {
+    adapter = await openBackendAdapter(fixtureConfig(fixture));
+    await seedContextFixture(adapter);
+
+    const validation = await adapter.validateTags({
+      tags: ['Bird', 'Feathers', 'tag-bird', 'Wild Nature', 'bird', 'Bird', '   '],
+      candidateLimit: 2,
+    });
+    assert.equal(validation.totalQueries, 4);
+    assert.equal(validation.deduplicatedCount, 2);
+    assert.equal(validation.existingCount, 3);
+    assert.equal(validation.missingCount, 1);
+    assert.deepEqual(
+      validation.results.map((entry) => [entry.query, entry.exists]),
+      [
+        ['Bird', true],
+        ['Feathers', true],
+        ['tag-bird', true],
+        ['Wild Nature', false],
+      ],
+    );
+
+    const bird = validation.results[0];
+    assert.deepEqual(
+      bird?.matches.map((match) => [match.id, match.name, match.matchedBy, match.matchedValue]),
+      [
+        ['tag-bird', 'Bird', 'name', 'Bird'],
+        ['tag-weather', 'Weather', 'alias', 'bird'],
+      ],
+    );
+    assert.deepEqual(bird?.matches[0]?.path, ['Root', 'Bird']);
+
+    const feathers = validation.results[1];
+    assert.deepEqual(
+      feathers?.matches.map((match) => [match.id, match.matchedBy, match.matchedValue]),
+      [
+        ['tag-bird', 'alias', 'Feathers'],
+        ['tag-plumage', 'name', 'Feathers'],
+      ],
+    );
+
+    const byId = validation.results[2];
+    assert.deepEqual(
+      byId?.matches.map((match) => [match.id, match.matchedBy, match.matchedValue]),
+      [['tag-bird', 'id', 'tag-bird']],
+    );
+
+    const missing = validation.results[3];
+    assert.deepEqual(missing?.matches, []);
+    assert.deepEqual(
+      missing?.candidates.map((candidate) => candidate.id),
+      ['tag-nature'],
+    );
+
+    const noCandidates = await adapter.validateTags({
+      tags: ['Wild Nature'],
+      candidateLimit: 0,
+    });
+    assert.deepEqual(noCandidates.results[0]?.candidates, []);
+
+    const empty = await adapter.validateTags({ tags: [] });
+    assert.deepEqual(empty, {
+      results: [],
+      totalQueries: 0,
+      existingCount: 0,
+      missingCount: 0,
+      deduplicatedCount: 0,
+    });
+    await assert.rejects(
+      adapter.validateTags({ tags: 'Bird' as never }),
+      /read: invalid-input/,
+    );
+    await assert.rejects(
+      adapter.validateTags({ tags: [42 as never] }),
+      /read: invalid-input/,
+    );
+  } finally {
+    await adapter?.close();
+    fixture.cleanup();
+  }
+});
+
 test('tag queries work read-only and reject closed adapters', async () => {
   const fixture = createAllusionFixture();
   let writer: BackendAdapter | undefined;
@@ -506,6 +591,9 @@ test('tag queries work read-only and reject closed adapters', async () => {
     assert.equal((await reader.getTagContext('tag-bird')).matchedCount, 1);
     assert.equal((await reader.getTagOverview()).entries.length > 0, true);
     assert.equal((await reader.getTagsContext({ tags: ['tag-bird'] })).foundCount >= 1, true);
+    const validated = await reader.validateTags({ tags: ['Bird', 'missing'] });
+    assert.equal(validated.existingCount, 1);
+    assert.equal(validated.missingCount, 1);
     assert.deepEqual(await reader.getTagClosure('tag-bird'), {
       tagId: 'tag-bird',
       tagIds: ['tag-bird'],
@@ -516,6 +604,7 @@ test('tag queries work read-only and reject closed adapters', async () => {
     await assert.rejects(reader.getTagContext('tag-bird'), /backend: closed/);
     await assert.rejects(reader.getTagOverview(), /backend: closed/);
     await assert.rejects(reader.getTagsContext({ tags: ['tag-bird'] }), /backend: closed/);
+    await assert.rejects(reader.validateTags({ tags: ['tag-bird'] }), /backend: closed/);
     await assert.rejects(reader.getTagClosure('tag-bird'), /backend: closed/);
   } finally {
     await writer?.close();

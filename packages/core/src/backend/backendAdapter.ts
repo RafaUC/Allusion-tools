@@ -92,6 +92,7 @@ import {
   recountTagsInTransaction,
   removeTagFromFilesInTransaction,
   updateTagInTransaction,
+  validateTags,
   type ApplyTagPlanInput,
   type ListTagsOptions,
   type ListTagsResult,
@@ -112,6 +113,8 @@ import {
   type TagUpdateInput,
   type TagsContextOptions,
   type TagsContextResult,
+  type ValidateTagsOptions,
+  type ValidateTagsResult,
 } from './commands/tags/index.ts';
 import {
   WriteProtocolAdapter,
@@ -369,6 +372,12 @@ export class BackendAdapter {
   async getTagsContext(options: TagsContextOptions): Promise<TagsContextResult> {
     this.#requireOpen();
     return getTagsContext(this.backend.getDatabase(), options);
+  }
+
+  /** Checks whether tag names, aliases or IDs exist and returns canonical matches with candidates. */
+  async validateTags(options: ValidateTagsOptions): Promise<ValidateTagsResult> {
+    this.#requireOpen();
+    return validateTags(this.backend.getDatabase(), options);
   }
 
   /** Expands a tag into descendant subtags and tags that transitively imply it. */

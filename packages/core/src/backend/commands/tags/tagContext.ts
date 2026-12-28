@@ -415,7 +415,7 @@ function findTagCandidates(
   return candidates.slice(0, limit);
 }
 
-function findCandidatesForQuery(
+export function findCandidatesForQuery(
   query: string,
   state: TagState,
   pathMap: Map<ID, TagPathNode[]>,

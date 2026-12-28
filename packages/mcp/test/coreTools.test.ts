@@ -14,6 +14,7 @@ const EXPECTED_BINDINGS: ReadonlyArray<readonly [string, string]> = [
   ['get_tag_context', 'getTagContext'],
   ['get_tag_overview', 'getTagOverview'],
   ['get_tags_context', 'getTagsContext'],
+  ['validate_tags', 'validateTags'],
   ['get_tag_closure', 'getTagClosure'],
   ['list_files', 'listFiles'],
   ['get_file', 'getFile'],
@@ -57,7 +58,7 @@ test('registers the complete core-native tool catalog', () => {
     tools.map((tool) => [tool.name, tool.adapterMethod]),
     EXPECTED_BINDINGS,
   );
-  assert.equal(tools.length, 39);
+  assert.equal(tools.length, 40);
   assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length);
 
   const adapterPrototype = BackendAdapter.prototype as unknown as Record<string, unknown>;
@@ -110,6 +111,7 @@ test('representative schemas require the core input fields', () => {
   assert.deepEqual(byName.get('update_tag')?.inputSchema.required, ['tagId', 'input']);
   assert.deepEqual(byName.get('apply_tag_plan')?.inputSchema.required, ['actions']);
   assert.deepEqual(byName.get('get_tag_closure')?.inputSchema.required, ['tagId']);
+  assert.deepEqual(byName.get('validate_tags')?.inputSchema.required, ['tags']);
   assert.deepEqual(byName.get('set_extra_property_values')?.inputSchema.required, [
     'fileIds',
     'extraPropertyId',

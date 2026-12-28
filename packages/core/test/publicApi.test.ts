@@ -56,6 +56,7 @@ const EXPECTED_ADAPTER_METHODS = [
   'getTagContext',
   'getTagOverview',
   'getTagsContext',
+  'validateTags',
   'getTagClosure',
   'getDatabaseInfo',
   'getDatabaseSchema',

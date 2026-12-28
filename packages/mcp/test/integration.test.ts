@@ -175,6 +175,32 @@ test('read tools expose core results through MCP', async () => {
     assert.equal(batchValue.found.length, 1);
     assert.equal(batchValue.missing[0]?.query, 'missing-tag');
 
+    const validation = await callTool(protocol, 'validate_tags', {
+      tags: ['tag-nature', 'wild', 'missing-tag'],
+    });
+    const validationValue = validation.value as {
+      totalQueries: number;
+      existingCount: number;
+      missingCount: number;
+      results: Array<{
+        query: string;
+        exists: boolean;
+        matches: Array<{ id: string; matchedBy: string; matchedValue: string }>;
+        candidates: Array<{ id: string }>;
+      }>;
+    };
+    assert.equal(validationValue.totalQueries, 3);
+    assert.equal(validationValue.existingCount, 2);
+    assert.equal(validationValue.missingCount, 1);
+    assert.deepEqual(validationValue.results[1]?.matches[0], {
+      id: 'tag-nature',
+      name: 'Nature',
+      path: ['Root', 'Nature'],
+      matchedBy: 'alias',
+      matchedValue: 'wild',
+    });
+    assert.equal(validationValue.results[2]?.exists, false);
+
     const closure = await callTool(protocol, 'get_tag_closure', { tagId: 'tag-nature' });
     assert.ok((closure.value as { tagIds: string[] }).tagIds.includes('tag-nature'));
 

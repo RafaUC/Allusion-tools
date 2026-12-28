@@ -29,6 +29,7 @@ import type {
   TagTreeOptions,
   TagsContextOptions,
   TagUpdateInput,
+  ValidateTagsOptions,
 } from '@allusion-tools/core';
 
 import type { ToolArguments, ToolDefinition, ToolHandler } from './tools.ts';
@@ -263,6 +264,27 @@ export function createCoreToolDefinitions(adapter: BackendAdapter): CoreToolDefi
       ),
       async (args) =>
         serializeForJson(await adapter.getTagsContext(input<TagsContextOptions>(args))),
+    ),
+    coreTool(
+      'validateTags',
+      'validate_tags',
+      'Check whether tag names, aliases or IDs exist in the library; returns canonical matches and candidate hints for missing queries.',
+      objectSchema(
+        {
+          tags: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+            description: 'Tag names, aliases or IDs to validate.',
+          },
+          candidateLimit: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Maximum near-match candidates per missing query (default 3).',
+          },
+        },
+        ['tags'],
+      ),
+      async (args) => serializeForJson(await adapter.validateTags(input<ValidateTagsOptions>(args))),
     ),
     coreTool(
       'getTagClosure',

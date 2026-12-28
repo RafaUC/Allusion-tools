@@ -73,8 +73,8 @@ tool arguments; methods with positional parameters use named fields such as `tag
 Mutations take explicit IDs and use core's own validation and invariants.
 
 Read tools: `get_database_info`, `get_database_schema`, `get_library_stats`, `list_tags`,
-`get_tag_tree`, `get_tag_context`, `get_tag_overview`, `get_tags_context`, `get_tag_closure`,
-`list_files` (including criteria search), `get_file`, `list_locations`,
+`get_tag_tree`, `get_tag_context`, `get_tag_overview`, `get_tags_context`, `validate_tags`,
+`get_tag_closure`, `list_files` (including criteria search), `get_file`, `list_locations`,
 `list_extra_properties`, `list_tag_palettes`, `list_saved_searches`.
 
 Mutation tools: `create_tag`, `update_tag`, `move_tag`, `delete_tag`, `merge_tags`,
