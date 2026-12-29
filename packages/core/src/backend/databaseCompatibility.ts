@@ -4,14 +4,20 @@ import type { Kysely } from 'kysely';
 import type { BackendAdapter } from './backendAdapter.ts';
 import type { AllusionDB_SQL } from '../vendor/allusion/backend/schemaTypes.ts';
 
-/** Migrations expected in the Kysely ledger for the supported Allusion app version. */
-export const SUPPORTED_MIGRATIONS = [
+/** Migrations required for general database compatibility. */
+export const REQUIRED_MIGRATIONS = [
   '000_initial',
   '001_migrateJSON',
   '002_files_add_generated_directory_path',
   '003_tag_palettes',
   '004_write_grant',
 ] as const;
+
+/** Migrations that enable optional database features. */
+export const OPTIONAL_MIGRATIONS = ['005_extra_property_groups'] as const;
+
+/** Migrations known to this Allusion-tools version, including optional capabilities. */
+export const SUPPORTED_MIGRATIONS = [...REQUIRED_MIGRATIONS, ...OPTIONAL_MIGRATIONS] as const;
 
 /** Write protocol version supported by this package. */
 export const SUPPORTED_PROTOCOL_VERSION = 1;
@@ -67,6 +73,28 @@ async function tableExists(db: Kysely<AllusionDB_SQL>, name: string): Promise<bo
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${name}
   `.execute(db);
   return result.rows.length > 0;
+}
+
+/** Checks the app-owned migration marker and physical column for file-group support. */
+export async function hasFileGroupCapability(db: Kysely<AllusionDB_SQL>): Promise<boolean> {
+  if (
+    !(await tableExists(db, 'extra_properties')) ||
+    !(await tableExists(db, 'kysely_migration'))
+  ) {
+    return false;
+  }
+  try {
+    const columns = await sql<{ name: string }>`PRAGMA table_info(extra_properties)`.execute(db);
+    if (!columns.rows.some((column) => column.name === 'is_group')) {
+      return false;
+    }
+    const migration = await sql<{ name: string }>`
+      SELECT name FROM kysely_migration WHERE name = ${'005_extra_property_groups'} LIMIT 1
+    `.execute(db);
+    return migration.rows.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 async function scanProtocol(db: Kysely<AllusionDB_SQL>): Promise<ProtocolScan> {
@@ -140,9 +168,9 @@ export async function evaluateDatabaseCompatibility(
     return {
       status: 'invalid',
       migrations: {
-        required: [...SUPPORTED_MIGRATIONS],
+        required: [...REQUIRED_MIGRATIONS],
         applied: [],
-        missing: [...SUPPORTED_MIGRATIONS],
+        missing: [...REQUIRED_MIGRATIONS],
         unknown: [],
       },
       protocol: { present: false, version: null, classification: 'invalid' },
@@ -152,9 +180,10 @@ export async function evaluateDatabaseCompatibility(
     };
   }
 
-  const required: string[] = [...SUPPORTED_MIGRATIONS];
+  const required: string[] = [...REQUIRED_MIGRATIONS];
   const missing = required.filter((name) => !applied.includes(name));
-  const unknown = applied.filter((name) => !required.includes(name));
+  const supported = new Set<string>(SUPPORTED_MIGRATIONS);
+  const unknown = applied.filter((name) => !supported.has(name));
 
   let status: DatabaseStatus;
   if (!hasTagsTable || protocol.classification === 'invalid') {

@@ -130,7 +130,7 @@ test('stdio server exposes core tools and handles requests on a temporary databa
     const list = await server.request('tools/list');
     const tools = (list.result as { tools: Array<{ name: string }> }).tools;
     const names = tools.map((tool) => tool.name);
-    assert.equal(tools.length, 40);
+    assert.equal(tools.length, 41);
     assert.ok(names.includes('get_database_info'));
     assert.ok(names.includes('apply_tag_plan'));
     assert.ok(names.includes('set_location_tags'));

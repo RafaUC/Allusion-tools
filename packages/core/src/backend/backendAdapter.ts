@@ -38,12 +38,16 @@ import {
 import {
   createExtraPropertyInTransaction,
   deleteExtraPropertiesInTransaction,
+  normalizeUpdateGroupFileRanksInput,
   setExtraPropertyValuesInTransaction,
   updateExtraPropertyInTransaction,
+  updateGroupFileRanksInTransaction,
   type ExtraPropertyCreateInput,
   type ExtraPropertyUpdateInput,
   type SetExtraPropertyValuesInput,
   type SetExtraPropertyValuesResult,
+  type UpdateGroupFileRanksInput,
+  type UpdateGroupFileRanksResult,
 } from './commands/extraProperties/index.ts';
 import {
   deleteFilesInTransaction,
@@ -516,6 +520,28 @@ export class BackendAdapter {
         ...(dryRun ? { dryRun: true } : {}),
       },
       (trx) => setExtraPropertyValuesInTransaction(this.backend, trx, input),
+    );
+  }
+
+  /** Updates or removes ranks for explicit files in a numeric Extra Property group. */
+  async updateGroupFileRanks(
+    input: UpdateGroupFileRanksInput,
+  ): Promise<UpdateGroupFileRanksResult> {
+    this.#requireOpen();
+    const normalized = normalizeUpdateGroupFileRanksInput(input);
+    if (normalized.updates.length === 0) {
+      return { dryRun: normalized.dryRun, applied: !normalized.dryRun, updateCount: 0 };
+    }
+    const ids = normalized.updates.map(({ fileId }) => fileId);
+    return this.#runGuardedMutation(
+      {
+        operation: 'updateGroupFileRanks',
+        entity: 'ep_values',
+        ids,
+        count: ids.length,
+        ...(normalized.dryRun ? { dryRun: true } : {}),
+      },
+      (trx) => updateGroupFileRanksInTransaction(this.backend, trx, normalized),
     );
   }
 

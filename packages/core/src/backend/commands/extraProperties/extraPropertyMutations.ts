@@ -2,12 +2,18 @@ import type { Kysely } from 'kysely';
 
 import {
   ExtraPropertyType,
+  normalizeExtraPropertyDTO,
   type ExtraPropertyDTO,
   type ExtraPropertyValue,
+  type GroupFileRankUpdate,
 } from '../../../vendor/allusion/api/extraProperty.ts';
 import { generateId, type ID } from '../../../vendor/allusion/api/id.ts';
 import type Backend from '../../../vendor/allusion/backend/backend.ts';
-import type { AllusionDB_SQL } from '../../../vendor/allusion/backend/schemaTypes.ts';
+import {
+  serializeDate,
+  type AllusionDB_SQL,
+} from '../../../vendor/allusion/backend/schemaTypes.ts';
+import { hasFileGroupCapability } from '../../databaseCompatibility.ts';
 import {
   assertBoolean,
   assertId,
@@ -22,11 +28,13 @@ export interface ExtraPropertyCreateInput {
   id?: ID;
   name: string;
   type: ExtraPropertyType;
+  isGroup?: boolean;
 }
 
 export interface ExtraPropertyUpdateInput {
   name?: string;
   type?: ExtraPropertyType;
+  isGroup?: boolean;
 }
 
 export interface SetExtraPropertyValuesInput {
@@ -34,6 +42,18 @@ export interface SetExtraPropertyValuesInput {
   extraPropertyId: ID;
   value: ExtraPropertyValue | null;
   dryRun?: boolean;
+}
+
+export interface UpdateGroupFileRanksInput {
+  groupId: ID;
+  updates: readonly GroupFileRankUpdate[];
+  dryRun?: boolean;
+}
+
+export interface UpdateGroupFileRanksResult {
+  dryRun: boolean;
+  applied: boolean;
+  updateCount: number;
 }
 
 export interface SetExtraPropertyValuesResult {
@@ -49,6 +69,60 @@ function assertExtraPropertyType(value: unknown, field: string): ExtraPropertyTy
     throw commandError('write', 'invalid-input', `${field} must be "text" or "number"`);
   }
   return value;
+}
+
+export function normalizeUpdateGroupFileRanksInput(
+  input: unknown,
+): UpdateGroupFileRanksInput & { updates: GroupFileRankUpdate[]; dryRun: boolean } {
+  const record = assertRecord(input, 'input', 'write');
+  const groupId = assertId(record.groupId, 'groupId', 'write');
+  if (!Array.isArray(record.updates)) {
+    throw commandError('write', 'invalid-input', 'updates must be an array');
+  }
+  const updates: GroupFileRankUpdate[] = [];
+  const seenFileIds = new Set<ID>();
+  for (const [index, rawUpdate] of record.updates.entries()) {
+    const update = assertRecord(rawUpdate, `updates[${index}]`, 'write');
+    const fileId = assertId(update.fileId, `updates[${index}].fileId`, 'write');
+    if (seenFileIds.has(fileId)) {
+      throw commandError('write', 'invalid-input', 'updates cannot contain duplicate file IDs');
+    }
+    const rank = update.rank;
+    if (rank !== null && (typeof rank !== 'number' || !Number.isFinite(rank))) {
+      throw commandError('write', 'invalid-input', `updates[${index}].rank must be finite or null`);
+    }
+    seenFileIds.add(fileId);
+    updates.push({ fileId, rank });
+  }
+  const dryRun =
+    record.dryRun === undefined ? false : assertBoolean(record.dryRun, 'dryRun', 'write');
+  return { groupId, updates, dryRun };
+}
+
+async function upsertExtraProperty(
+  backend: Backend,
+  trx: Kysely<AllusionDB_SQL>,
+  property: ExtraPropertyDTO,
+): Promise<void> {
+  if (await hasFileGroupCapability(trx)) {
+    await backend.upsertExtraProperty(property);
+    return;
+  }
+  if (property.isGroup === true) {
+    throw commandError('write', 'schema-missing', 'file-group migration is not applied');
+  }
+  await trx
+    .insertInto('extraProperties')
+    .values({
+      id: property.id,
+      type: property.type,
+      name: property.name,
+      dateAdded: serializeDate(property.dateAdded),
+    })
+    .onConflict((conflict) =>
+      conflict.column('id').doUpdateSet({ type: property.type, name: property.name }),
+    )
+    .execute();
 }
 
 async function fetchExtraProperty(
@@ -73,6 +147,18 @@ export async function createExtraPropertyInTransaction(
     record.id === undefined ? generateId() : assertId(record.id, 'id', 'write');
   const name = assertTrimmedString(record.name, 'name', 'write');
   const type = assertExtraPropertyType(record.type, 'type');
+  const isGroup =
+    record.isGroup === undefined ? false : assertBoolean(record.isGroup, 'isGroup', 'write');
+  const property = normalizeExtraPropertyDTO({
+    id,
+    name,
+    type,
+    dateAdded: new Date(),
+    isGroup,
+  });
+  if (property.isGroup === true && !(await hasFileGroupCapability(trx))) {
+    throw commandError('write', 'schema-missing', 'file-group migration is not applied');
+  }
   const existing = await trx
     .selectFrom('extraProperties')
     .select('id')
@@ -81,12 +167,7 @@ export async function createExtraPropertyInTransaction(
   if (existing !== undefined) {
     throw commandError('write', 'extra-property-exists', id);
   }
-  await backend.upsertExtraProperty({
-    id,
-    name,
-    type,
-    dateAdded: new Date(),
-  });
+  await upsertExtraProperty(backend, trx, property);
   return fetchExtraProperty(backend, id);
 }
 
@@ -106,6 +187,10 @@ export async function updateExtraPropertyInTransaction(
     record.type === undefined
       ? undefined
       : assertExtraPropertyType(record.type, 'type');
+  const nextIsGroup =
+    record.isGroup === undefined
+      ? undefined
+      : assertBoolean(record.isGroup, 'isGroup', 'write');
   const current = await fetchExtraProperty(backend, id);
   if (nextType !== undefined && nextType !== current.type) {
     const valueRow = await trx
@@ -122,12 +207,41 @@ export async function updateExtraPropertyInTransaction(
       );
     }
   }
-  await backend.upsertExtraProperty({
+  const property = normalizeExtraPropertyDTO({
     ...current,
     ...(nextName === undefined ? {} : { name: nextName }),
     ...(nextType === undefined ? {} : { type: nextType }),
+    ...(nextIsGroup === undefined ? {} : { isGroup: nextIsGroup }),
   });
+  if (property.isGroup === true && !(await hasFileGroupCapability(trx))) {
+    throw commandError('write', 'schema-missing', 'file-group migration is not applied');
+  }
+  await upsertExtraProperty(backend, trx, property);
   return fetchExtraProperty(backend, id);
+}
+
+export async function updateGroupFileRanksInTransaction(
+  backend: Backend,
+  trx: Kysely<AllusionDB_SQL>,
+  input: UpdateGroupFileRanksInput & { updates: GroupFileRankUpdate[]; dryRun: boolean },
+): Promise<UpdateGroupFileRanksResult> {
+  const { groupId, updates, dryRun } = input;
+  if (!(await hasFileGroupCapability(trx))) {
+    throw commandError('write', 'schema-missing', 'file-group migration is not applied');
+  }
+  const property = await fetchExtraProperty(backend, groupId);
+  if (property.isGroup !== true) {
+    throw commandError('write', 'extra-property-not-group', groupId);
+  }
+  if (property.type !== ExtraPropertyType.number) {
+    throw commandError('write', 'invalid-input', 'group ranks require a numeric Extra Property');
+  }
+  await assertFilesExist(
+    trx,
+    updates.map(({ fileId }) => fileId),
+  );
+  await backend.updateGroupFileRanks(groupId, updates);
+  return { dryRun, applied: !dryRun, updateCount: updates.length };
 }
 
 export async function deleteExtraPropertiesInTransaction(

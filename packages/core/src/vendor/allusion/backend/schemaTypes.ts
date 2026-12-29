@@ -1,4 +1,4 @@
-// Vendored from Allusion (feature/write-grant @ 39191d0). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
+// Vendored from Allusion (feature/file-groups @ f1fa631). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
 
 /**
  * In this file we define the types that Kysely will use to provide typing and build SQL queries.
@@ -145,6 +145,7 @@ export type ExtraProperties = {
   type: ExtraPropertyType;
   name: string;
   dateAdded: ColumnType<DateAsNumber, DateAsNumber, never>;
+  isGroup: ColumnType<BooleanAsNumber, BooleanAsNumber | undefined, BooleanAsNumber | undefined>;
 };
 
 export type EpValues = {

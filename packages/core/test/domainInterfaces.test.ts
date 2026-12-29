@@ -172,7 +172,14 @@ test('reads database info, schema, stats and runs guarded maintenance', async ()
     assert.equal(info.pageSize, 4096);
     assert.deepEqual(
       info.migrations.map((migration) => migration.name),
-      ['000_initial', '001_migrateJSON', '002_files_add_generated_directory_path', '003_tag_palettes', '004_write_grant'],
+      [
+        '000_initial',
+        '001_migrateJSON',
+        '002_files_add_generated_directory_path',
+        '003_tag_palettes',
+        '004_write_grant',
+        '005_extra_property_groups',
+      ],
     );
     assert.equal(info.tableCounts.files, 3);
     assert.equal(info.tableCounts.tags, 5);
@@ -625,6 +632,127 @@ test('manages extra-property definitions and typed values on explicit files', as
     );
     await assert.rejects(adapter.deleteExtraProperties([]), /write: invalid-input/);
     assert.equal(notifications, 7);
+  } finally {
+    await adapter?.close();
+    fixture.cleanup();
+  }
+});
+
+test('updates numeric file-group ranks atomically with dry-run and removal', async () => {
+  const fixture = createAllusionFixture();
+  let adapter: BackendAdapter | undefined;
+  try {
+    let notifications = 0;
+    adapter = await openBackendAdapter(fixtureConfig(fixture), {
+      notifyChange: () => {
+        notifications += 1;
+      },
+    });
+    await setupFiles(adapter);
+    notifications = 0;
+
+    const group = await adapter.createExtraProperty({
+      id: 'ep-group',
+      name: 'Group',
+      type: 'number',
+      isGroup: true,
+    });
+    assert.equal(group.isGroup, true);
+    const textProperty = await adapter.createExtraProperty({
+      id: 'ep-text-group',
+      name: 'Text Group',
+      type: 'text',
+      isGroup: true,
+    });
+    assert.equal(textProperty.isGroup, false);
+    assert.equal(notifications, 2);
+    const disabledGroup = await adapter.updateExtraProperty(group.id, { isGroup: false });
+    assert.equal(disabledGroup.isGroup, false);
+    const enabledGroup = await adapter.updateExtraProperty(group.id, { isGroup: true });
+    assert.equal(enabledGroup.isGroup, true);
+    assert.equal(notifications, 4);
+
+    await assert.rejects(
+      adapter.updateGroupFileRanks({
+        groupId: 'ep-text-group',
+        updates: [{ fileId: 'file-a', rank: 1 }],
+      }),
+      /write: extra-property-not-group/,
+    );
+    await assert.rejects(
+      adapter.updateGroupFileRanks({
+        groupId: group.id,
+        updates: [
+          { fileId: 'file-a', rank: 1 },
+          { fileId: 'file-a', rank: 2 },
+        ],
+      }),
+      /write: invalid-input/,
+    );
+    await assert.rejects(
+      adapter.updateGroupFileRanks({
+        groupId: group.id,
+        updates: [{ fileId: 'file-a', rank: Number.POSITIVE_INFINITY }],
+      }),
+      /write: invalid-input/,
+    );
+    assert.equal(notifications, 4);
+
+    const initial = await adapter.updateGroupFileRanks({
+      groupId: group.id,
+      updates: [
+        { fileId: 'file-a', rank: 2 },
+        { fileId: 'file-b', rank: 2 },
+      ],
+    });
+    assert.deepEqual(initial, { dryRun: false, applied: true, updateCount: 2 });
+    const firstRanks = await adapter.database
+      .selectFrom('epValues')
+      .select(['fileId', 'numberValue'])
+      .where('epId', '=', group.id)
+      .orderBy('numberValue')
+      .execute();
+    assert.deepEqual(firstRanks, [
+      { fileId: 'file-a', numberValue: 1 },
+      { fileId: 'file-b', numberValue: 2 },
+    ]);
+    assert.equal(notifications, 5);
+
+    const zeroRank = await adapter.updateGroupFileRanks({
+      groupId: group.id,
+      updates: [{ fileId: 'file-a', rank: 0 }],
+      dryRun: true,
+    });
+    assert.deepEqual(zeroRank, { dryRun: true, applied: false, updateCount: 1 });
+
+    const dryRun = await adapter.updateGroupFileRanks({
+      groupId: group.id,
+      updates: [{ fileId: 'file-a', rank: 7 }],
+      dryRun: true,
+    });
+    assert.deepEqual(dryRun, { dryRun: true, applied: false, updateCount: 1 });
+    assert.deepEqual(
+      await adapter.database
+        .selectFrom('epValues')
+        .select(['fileId', 'numberValue'])
+        .where('epId', '=', group.id)
+        .orderBy('numberValue')
+        .execute(),
+      firstRanks,
+    );
+    assert.equal(notifications, 5);
+
+    await adapter.updateGroupFileRanks({
+      groupId: group.id,
+      updates: [{ fileId: 'file-a', rank: null }],
+    });
+    const remaining = await adapter.database
+      .selectFrom('epValues')
+      .select(['fileId', 'numberValue'])
+      .where('epId', '=', group.id)
+      .execute();
+    assert.deepEqual(remaining, [{ fileId: 'file-b', numberValue: 1 }]);
+    assert.equal(notifications, 6);
   } finally {
     await adapter?.close();
     fixture.cleanup();

@@ -38,6 +38,7 @@ const EXPECTED_BINDINGS: ReadonlyArray<readonly [string, string]> = [
   ['update_extra_property', 'updateExtraProperty'],
   ['delete_extra_properties', 'deleteExtraProperties'],
   ['set_extra_property_values', 'setExtraPropertyValues'],
+  ['update_group_file_ranks', 'updateGroupFileRanks'],
   ['create_tag_palette', 'createTagPalette'],
   ['update_tag_palette', 'updateTagPalette'],
   ['delete_tag_palettes', 'deleteTagPalettes'],
@@ -58,7 +59,7 @@ test('registers the complete core-native tool catalog', () => {
     tools.map((tool) => [tool.name, tool.adapterMethod]),
     EXPECTED_BINDINGS,
   );
-  assert.equal(tools.length, 40);
+  assert.equal(tools.length, 41);
   assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length);
 
   const adapterPrototype = BackendAdapter.prototype as unknown as Record<string, unknown>;
@@ -117,6 +118,10 @@ test('representative schemas require the core input fields', () => {
     'extraPropertyId',
     'value',
   ]);
+  assert.deepEqual(byName.get('update_group_file_ranks')?.inputSchema.required, [
+    'groupId',
+    'updates',
+  ]);
   assert.deepEqual(byName.get('create_saved_search')?.inputSchema.required, [
     'name',
     'rootGroup',
@@ -143,4 +148,17 @@ test('representative schemas require the core input fields', () => {
   ]) {
     assert.ok(field in createProperties, `create_tag missing ${field}`);
   }
+
+  const createExtraPropertyProperties = byName.get('create_extra_property')?.inputSchema
+    .properties as Record<string, unknown>;
+  assert.ok('isGroup' in createExtraPropertyProperties);
+  const rankProperties = byName.get('update_group_file_ranks')?.inputSchema
+    .properties as Record<string, unknown>;
+  assert.ok('dryRun' in rankProperties);
+  const updatesSchema = rankProperties.updates as {
+    items: { properties: Record<string, unknown>; required: string[] };
+  };
+  assert.deepEqual(updatesSchema.items.required, ['fileId', 'rank']);
+  assert.ok('fileId' in updatesSchema.items.properties);
+  assert.ok('rank' in updatesSchema.items.properties);
 });

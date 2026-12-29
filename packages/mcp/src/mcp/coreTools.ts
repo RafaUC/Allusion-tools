@@ -18,6 +18,7 @@ import type {
   SavedSearchCreateInput,
   SavedSearchUpdateInput,
   SetExtraPropertyValuesInput,
+  UpdateGroupFileRanksInput,
   TagContextOptions,
   TagCreateInput,
   TagMergeInput,
@@ -600,6 +601,7 @@ export function createCoreToolDefinitions(adapter: BackendAdapter): CoreToolDefi
           id: ID_SCHEMA,
           name: { type: 'string', minLength: 1 },
           type: { type: 'string', enum: ['text', 'number'] },
+          isGroup: { type: 'boolean', description: 'Expose a numeric property as a file group.' },
         },
         ['name', 'type'],
       ),
@@ -616,6 +618,7 @@ export function createCoreToolDefinitions(adapter: BackendAdapter): CoreToolDefi
           input: objectSchema({
             name: { type: 'string', minLength: 1 },
             type: { type: 'string', enum: ['text', 'number'] },
+            isGroup: { type: 'boolean', description: 'Expose a numeric property as a file group.' },
           }),
         },
         ['id', 'input'],
@@ -660,6 +663,33 @@ export function createCoreToolDefinitions(adapter: BackendAdapter): CoreToolDefi
         serializeForJson(
           await adapter.setExtraPropertyValues(input<SetExtraPropertyValuesInput>(args)),
         ),
+    ),
+    coreTool(
+      'updateGroupFileRanks',
+      'update_group_file_ranks',
+      'Update or remove ranks for explicit files in a numeric Extra Property group.',
+      objectSchema(
+        {
+          groupId: ID_SCHEMA,
+          updates: {
+            type: 'array',
+            items: objectSchema(
+              {
+                fileId: ID_SCHEMA,
+                rank: {
+                  type: ['number', 'null'],
+                  description: 'Finite rank value; null removes the file from this group.',
+                },
+              },
+              ['fileId', 'rank'],
+            ),
+          },
+          dryRun: { type: 'boolean', description: 'Validate and roll back instead of committing.' },
+        },
+        ['groupId', 'updates'],
+      ),
+      async (args) =>
+        serializeForJson(await adapter.updateGroupFileRanks(input<UpdateGroupFileRanksInput>(args))),
     ),
 
     // Tag palettes

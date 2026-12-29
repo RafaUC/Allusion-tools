@@ -443,6 +443,45 @@ test('domain mutation tools cover properties, palettes, searches, files and loca
     );
     assert.deepEqual((await callTool(protocol, 'list_extra_properties')).value, []);
 
+    const group = await callTool(protocol, 'create_extra_property', {
+      id: 'ep-group',
+      name: 'Group Order',
+      type: 'number',
+      isGroup: true,
+    });
+    assert.equal((group.value as { isGroup: boolean }).isGroup, true);
+    const dryRunRanks = await callTool(protocol, 'update_group_file_ranks', {
+      groupId: 'ep-group',
+      updates: [{ fileId: 'file-a', rank: 3 }],
+      dryRun: true,
+    });
+    assert.equal((dryRunRanks.value as { applied: boolean }).applied, false);
+    const appliedRanks = await callTool(protocol, 'update_group_file_ranks', {
+      groupId: 'ep-group',
+      updates: [{ fileId: 'file-a', rank: 3 }, { fileId: 'file-b', rank: 1.5 }],
+    });
+    assert.deepEqual(appliedRanks.value, {
+      dryRun: false,
+      applied: true,
+      updateCount: 2,
+    });
+    const fileWithGroupRank = await callTool(protocol, 'get_file', { id: 'file-a' });
+    assert.deepEqual(
+      (
+        fileWithGroupRank.value as {
+          extraPropertyDetails: Array<{ id: string; value: number }>;
+        }
+      ).extraPropertyDetails,
+      [{ id: 'ep-group', name: 'Group Order', type: 'number', value: 3 }],
+    );
+    assert.equal(
+      (await callTool(protocol, 'update_group_file_ranks', {
+        groupId: 'ep-group',
+        updates: [{ fileId: 'file-a', rank: null }],
+      })).isError,
+      false,
+    );
+
     const palette = await callTool(protocol, 'create_tag_palette', {
       id: 'palette-1',
       name: 'Palette',

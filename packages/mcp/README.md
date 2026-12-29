@@ -81,8 +81,14 @@ Mutation tools: `create_tag`, `update_tag`, `move_tag`, `delete_tag`, `merge_tag
 `assign_tag_to_files`, `remove_tag_from_files`, `set_file_tags`, `recount_tags`,
 `apply_tag_plan`, `update_file`, `delete_files`, `create_extra_property`,
 `update_extra_property`, `delete_extra_properties`, `set_extra_property_values`,
-`create_tag_palette`, `update_tag_palette`, `delete_tag_palettes`, `create_saved_search`,
-`update_saved_search`, `delete_saved_searches`, `set_location_tags`, `optimize_database`.
+`update_group_file_ranks`, `create_tag_palette`, `update_tag_palette`, `delete_tag_palettes`,
+`create_saved_search`, `update_saved_search`, `delete_saved_searches`, `set_location_tags`,
+`optimize_database`.
+
+Extra-property create/update accepts optional `isGroup`; only numeric properties are normalized as
+groups. `update_group_file_ranks` takes explicit `{ fileId, rank }` updates, where `null` removes a
+file from the group; `dryRun` validates and rolls back. Group-only operations require the app-owned
+`005_extra_property_groups` migration and are refused on 004-era databases.
 
 ## Boundaries and Safety
 

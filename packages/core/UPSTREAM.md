@@ -1,8 +1,8 @@
 # Upstream Allusion Baseline
 
 - Repository: `https://github.com/RafaUC/Allusion`
-- Branch: `feature/write-grant`
-- Commit: `39191d0769f1f682f1cae2d91f95696081c37a4a` (`39191d07`)
+- Branch: `feature/file-groups`
+- Commit: `f1fa631ddaeed158a00d00879d6c8b51c747398a` (`f1fa631d`)
 - Upstream app version: `1.14.0-ruc`
 
 Generated files live under `packages/core/src/vendor/allusion/`. The upstream `src/` prefix is
@@ -39,6 +39,13 @@ compatibility, write-grant refusal and legacy-override write-gate behavior.
 Later adaptations belong in new or edited manifest entries and fragments so
 `sync-upstream:check` keeps detecting drift; do not edit vendored files by hand. See
 `scripts/upstream-patches/README.md` for manifest actions and fragments.
+
+## Schema Compatibility
+
+The app owns and runs all migrations. Core requires migrations `000_initial` through
+`004_write_grant` for general compatibility, recognizes `005_extra_property_groups` as an optional
+capability, and permits group operations only when both the app migration marker and
+`extra_properties.is_group` column are present. Core never applies or repairs migrations.
 
 ## Refresh
 

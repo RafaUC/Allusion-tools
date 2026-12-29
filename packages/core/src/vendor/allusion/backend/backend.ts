@@ -1,4 +1,4 @@
-// Vendored from Allusion (feature/write-grant @ 39191d0). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
+// Vendored from Allusion (feature/file-groups @ f1fa631). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
 
 import {
   AllusionDB_SQL,
@@ -25,6 +25,7 @@ import {
 } from './schemaTypes.ts';
 import {
   Kysely,
+  Transaction,
   SqliteDialect,
   ParseJSONResultsPlugin,
   CamelCasePlugin,
@@ -59,7 +60,13 @@ import {
   Cursor,
   IndexableType,
 } from '../api/data-storage-search.ts';
-import { ExtraProperties, ExtraPropertyDTO } from '../api/extraProperty.ts';
+import {
+  ExtraProperties,
+  ExtraPropertyDTO,
+  ExtraPropertyType,
+  GroupFileRankUpdate,
+  normalizeExtraPropertyDTO,
+} from '../api/extraProperty.ts';
 import { FileDTO, FileStats } from '../api/file.ts';
 import { FileSearchDTO, SearchGroupDTO } from '../api/file-search.ts';
 import { generateId, ID } from '../api/id.ts';
@@ -1019,12 +1026,14 @@ export default class Backend implements DataStorage {
     const eProperties = (
       await this.#db.selectFrom('extraProperties').selectAll().orderBy('name').execute()
     ).map(
-      (dbEp): ExtraPropertyDTO => ({
-        id: dbEp.id,
-        type: dbEp.type,
-        name: dbEp.name,
-        dateAdded: deserializeDate(dbEp.dateAdded),
-      }),
+      (dbEp): ExtraPropertyDTO =>
+        normalizeExtraPropertyDTO({
+          id: dbEp.id,
+          type: dbEp.type,
+          name: dbEp.name,
+          dateAdded: deserializeDate(dbEp.dateAdded),
+          isGroup: deserializeBoolean(dbEp.isGroup),
+        }),
     );
     return eProperties;
   }
@@ -1265,6 +1274,46 @@ export default class Backend implements DataStorage {
     this.#notifyChange();
   }
 
+  async updateGroupFileRanks(groupId: ID, updates: GroupFileRankUpdate[]): Promise<void> {
+    if (updates.length === 0) {
+      return;
+    }
+
+    const fileIds = updates.map(({ fileId }) => fileId);
+    if (new Set(fileIds).size !== fileIds.length) {
+      throw new Error('Group rank updates cannot contain duplicate file IDs');
+    }
+    if (updates.some(({ rank }) => rank !== null && !Number.isFinite(rank))) {
+      throw new Error('Group ranks must be finite numbers or null');
+    }
+    if (
+      !(await this.#requireWriteAccess(
+        'updateGroupFileRanks',
+        'ep_values',
+        fileIds,
+        updates.length,
+      ))
+    ) {
+      return;
+    }
+
+    await this.#db.transaction().execute(async (trx) => {
+      const group = await trx
+        .selectFrom('extraProperties')
+        .select('type')
+        .where('id', '=', groupId)
+        .executeTakeFirst();
+      if (!group || group.type !== ExtraPropertyType.number) {
+        throw new Error('Group rank updates require a numeric Extra Property');
+      }
+
+      await applyGroupRankUpdates(trx, groupId, updates);
+    });
+
+    this.#isQueryDirty = true;
+    this.#notifyChange();
+  }
+
   async saveLocation(location: LocationDTO): Promise<void> {
     console.info('SQLite: Saving location...', { location });
     return this.upsertLocation(location);
@@ -1340,11 +1389,16 @@ export default class Backend implements DataStorage {
     ) {
       return;
     }
-    const extraProperties: Insertable<DbExtraProperties>[] = [extraProperty].map((ep) => ({
+    const normalized = normalizeExtraPropertyDTO(extraProperty);
+    if (normalized.isGroup === true && normalized.type !== ExtraPropertyType.number) {
+      throw new Error('Only numeric Extra Properties can be groups');
+    }
+    const extraProperties: Insertable<DbExtraProperties>[] = [normalized].map((ep) => ({
       id: ep.id,
       type: ep.type,
       name: ep.name,
       dateAdded: serializeDate(ep.dateAdded),
+      isGroup: serializeBoolean(ep.isGroup === true),
     }));
     await this.#db.transaction().execute(async (trx) => {
       await upsertTable(this.MAX_VARS, trx, 'extraProperties', extraProperties, ['id'], ['dateAdded']); // eslint-disable-line prettier/prettier
@@ -1993,6 +2047,135 @@ function mapToDTO(
     tags: dbFile.tags ?? [],
     extraProperties: extraProperties,
   };
+}
+
+type GroupRankRow = {
+  fileId: ID;
+  numberValue: number | null;
+};
+
+function isFiniteGroupRank(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+async function getGroupRankRows(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+): Promise<GroupRankRow[]> {
+  return trx
+    .selectFrom('epValues')
+    .select(['fileId', 'numberValue'])
+    .where('epId', '=', groupId)
+    .execute();
+}
+
+async function applyExplicitGroupRankUpdates(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  for (const { fileId, rank } of updates) {
+    if (rank === null) {
+      await trx
+        .deleteFrom('epValues')
+        .where('fileId', '=', fileId)
+        .where('epId', '=', groupId)
+        .execute();
+      continue;
+    }
+
+    await trx
+      .insertInto('epValues')
+      .values({
+        fileId,
+        epId: groupId,
+        textValue: null,
+        numberValue: rank,
+        timestampValue: null,
+      })
+      .onConflict((oc) =>
+        oc.columns(['fileId', 'epId']).doUpdateSet({
+          textValue: null,
+          numberValue: rank,
+          timestampValue: null,
+        }),
+      )
+      .execute();
+  }
+}
+
+async function normalizeGroupRanks(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  rows: GroupRankRow[],
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  const updateOrder = new Map<ID, number>();
+  updates.forEach(({ fileId, rank }, index) => {
+    if (rank !== null && !updateOrder.has(fileId)) {
+      updateOrder.set(fileId, index);
+    }
+  });
+
+  const ordered = [...rows].sort((a, b) => {
+    const rankA = isFiniteGroupRank(a.numberValue) ? a.numberValue : Number.POSITIVE_INFINITY;
+    const rankB = isFiniteGroupRank(b.numberValue) ? b.numberValue : Number.POSITIVE_INFINITY;
+    if (rankA !== rankB) {
+      return rankA < rankB ? -1 : 1;
+    }
+
+    const updateA = updateOrder.get(a.fileId);
+    const updateB = updateOrder.get(b.fileId);
+    if (updateA !== undefined || updateB !== undefined) {
+      if (updateA !== undefined && updateB === undefined) {
+        return -1;
+      }
+      if (updateA === undefined && updateB !== undefined) {
+        return 1;
+      }
+      if (updateA !== undefined && updateB !== undefined && updateA !== updateB) {
+        return updateA - updateB;
+      }
+    }
+
+    return a.fileId < b.fileId ? -1 : a.fileId > b.fileId ? 1 : 0;
+  });
+
+  for (let index = 0; index < ordered.length; index++) {
+    const row = ordered[index];
+    const newRank = index + 1;
+    if (row.numberValue !== newRank) {
+      await trx
+        .updateTable('epValues')
+        .set({ numberValue: newRank })
+        .where('fileId', '=', row.fileId)
+        .where('epId', '=', groupId)
+        .execute();
+    }
+  }
+}
+
+async function applyGroupRankUpdates(
+  trx: Transaction<AllusionDB_SQL>,
+  groupId: ID,
+  updates: GroupFileRankUpdate[],
+): Promise<void> {
+  await applyExplicitGroupRankUpdates(trx, groupId, updates);
+  const rows = await getGroupRankRows(trx, groupId);
+  if (rows.length === 0) {
+    return;
+  }
+
+  const allFinite = rows.every((row) => isFiniteGroupRank(row.numberValue));
+  const uniqueCount = new Set(
+    rows.map((row) => (isFiniteGroupRank(row.numberValue) ? row.numberValue : null)),
+  ).size;
+  const hasDuplicates = !allFinite || uniqueCount !== rows.length;
+  const allIntegers = allFinite && rows.every((row) => Number.isInteger(row.numberValue as number));
+
+  if (allIntegers || hasDuplicates) {
+    await normalizeGroupRanks(trx, groupId, rows, updates);
+  }
 }
 
 export async function getSqliteMaxVariables(db: Kysely<AllusionDB_SQL>): Promise<number> {

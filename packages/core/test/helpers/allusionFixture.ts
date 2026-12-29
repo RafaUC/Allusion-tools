@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
-import { SUPPORTED_MIGRATIONS } from '../../src/backend/databaseCompatibility.ts';
+import {
+  REQUIRED_MIGRATIONS,
+  SUPPORTED_MIGRATIONS,
+} from '../../src/backend/databaseCompatibility.ts';
 import { assertTempPath, createTempDir } from './tempDb.ts';
 
 const CORE_SCHEMA_SQL = `
@@ -380,6 +383,8 @@ export interface AllusionFixtureOptions {
   writeGrantVersion?: number;
   /** Names recorded in kysely_migration; defaults to the supported ledger. */
   migrations?: readonly string[];
+  /** Add the app-owned file-group schema, defaulting to the migration ledger. */
+  fileGroups?: boolean;
   /** Set false to omit the baseline Allusion tables. */
   coreSchema?: boolean;
 }
@@ -400,8 +405,21 @@ export function createAllusionFixture(options: AllusionFixtureOptions = {}): All
   const sqlite = new Database(dbPath);
   try {
     sqlite.exec('PRAGMA journal_mode = WAL;');
+    const migrations =
+      options.migrations ??
+      (options.writeGrant === false
+        ? REQUIRED_MIGRATIONS.slice(0, -1)
+        : SUPPORTED_MIGRATIONS);
     if (options.coreSchema !== false) {
       sqlite.exec(CORE_SCHEMA_SQL);
+      if (
+        options.fileGroups ??
+        migrations.includes('005_extra_property_groups')
+      ) {
+        sqlite.exec(
+          'ALTER TABLE extra_properties ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0',
+        );
+      }
     }
     sqlite.exec(`
       CREATE TABLE kysely_migration (
@@ -409,11 +427,6 @@ export function createAllusionFixture(options: AllusionFixtureOptions = {}): All
         timestamp TEXT NOT NULL
       );
     `);
-    const migrations =
-      options.migrations ??
-      (options.writeGrant === false
-        ? SUPPORTED_MIGRATIONS.slice(0, -1)
-        : SUPPORTED_MIGRATIONS);
     const insertMigration = sqlite.prepare(
       'INSERT INTO kysely_migration (name, timestamp) VALUES (?, ?)',
     );

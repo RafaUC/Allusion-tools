@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 
 import {
+  REQUIRED_MIGRATIONS,
   SUPPORTED_MIGRATIONS,
   SUPPORTED_PROTOCOL_VERSION,
   inspectDatabase,
@@ -46,7 +47,7 @@ test('reports compatible databases, read-only policy and closed adapters', async
     assert.deepEqual(report, {
       status: 'compatible',
       migrations: {
-        required: [...SUPPORTED_MIGRATIONS],
+        required: [...REQUIRED_MIGRATIONS],
         applied: [...SUPPORTED_MIGRATIONS],
         missing: [],
         unknown: [],
@@ -71,6 +72,67 @@ test('reports compatible databases, read-only policy and closed adapters', async
     await adapter?.close();
     await readOnlyAdapter?.close();
     second.close();
+    fixture.cleanup();
+  }
+});
+
+test('supports 004-era extra properties but refuses file-group operations', async () => {
+  const fixture = createAllusionFixture({ migrations: REQUIRED_MIGRATIONS, fileGroups: false });
+  let adapter: BackendAdapter | undefined;
+  try {
+    let notifications = 0;
+    adapter = await openBackendAdapter(fixtureConfig(fixture), {
+      notifyChange: () => {
+        notifications += 1;
+      },
+    });
+    const report = await inspectDatabase(adapter);
+    assert.equal(report.status, 'compatible');
+    assert.deepEqual(report.migrations.missing, []);
+    assert.equal(report.canWrite, true);
+
+    await adapter.database
+      .insertInto('extraProperties')
+      .values({
+        id: 'ep-legacy-stored',
+        type: 'number',
+        name: 'Existing Legacy',
+        dateAdded: 1,
+      })
+      .execute();
+    const properties = await adapter.readExtraProperties();
+    assert.deepEqual(properties, [
+      {
+        id: 'ep-legacy-stored',
+        type: 'number',
+        name: 'Existing Legacy',
+        dateAdded: new Date(1),
+        isGroup: false,
+      },
+    ]);
+    const property = await adapter.createExtraProperty({ name: 'Legacy', type: 'number' });
+    assert.equal(property.isGroup, false);
+    const updatedProperty = await adapter.updateExtraProperty(property.id, {
+      name: 'Legacy Updated',
+    });
+    assert.equal(updatedProperty.name, 'Legacy Updated');
+    assert.equal(updatedProperty.isGroup, false);
+    assert.equal(notifications, 2);
+
+    await assert.rejects(
+      adapter.createExtraProperty({ name: 'Group', type: 'number', isGroup: true }),
+      /write: schema-missing/,
+    );
+    await assert.rejects(
+      adapter.updateGroupFileRanks({
+        groupId: property.id,
+        updates: [{ fileId: 'missing-file', rank: 0 }],
+      }),
+      /write: schema-missing/,
+    );
+    assert.equal(notifications, 2);
+  } finally {
+    await adapter?.close();
     fixture.cleanup();
   }
 });

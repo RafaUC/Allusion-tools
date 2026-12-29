@@ -39,8 +39,8 @@
   },
   "allusion": {
     "upstreamRepository": "https://github.com/RafaUC/Allusion",
-    "upstreamBranch": "feature/write-grant",
-    "upstreamCommit": "39191d0769f1f682f1cae2d91f95696081c37a4a",
+    "upstreamBranch": "feature/file-groups",
+    "upstreamCommit": "f1fa631ddaeed158a00d00879d6c8b51c747398a",
     "supportedAppVersions": [
       "1.14.0-ruc"
     ],
@@ -49,7 +49,8 @@
       "001_migrateJSON",
       "002_files_add_generated_directory_path",
       "003_tag_palettes",
-      "004_write_grant"
+      "004_write_grant",
+      "005_extra_property_groups"
     ],
     "writeProtocolVersions": [
       1

@@ -8,6 +8,8 @@ export {
 } from './backend/backendAdapter.ts';
 export type { BackendAdapterOptions, FileReadOptions } from './backend/backendAdapter.ts';
 export {
+  OPTIONAL_MIGRATIONS,
+  REQUIRED_MIGRATIONS,
   SUPPORTED_MIGRATIONS,
   SUPPORTED_PROTOCOL_VERSION,
   inspectDatabase,
@@ -40,6 +42,8 @@ export type {
   ExtraPropertyUpdateInput,
   SetExtraPropertyValuesInput,
   SetExtraPropertyValuesResult,
+  UpdateGroupFileRanksInput,
+  UpdateGroupFileRanksResult,
 } from './backend/commands/extraProperties/index.ts';
 export type {
   DeleteFilesResult,

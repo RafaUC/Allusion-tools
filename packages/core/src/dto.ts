@@ -20,11 +20,13 @@ export {
   ExtraPropertyType,
   detectExtraPropertyType,
   getExtraPropertyDefaultValue,
+  normalizeExtraPropertyDTO,
 } from './vendor/allusion/api/extraProperty.ts';
 export type {
   ExtraProperties,
   ExtraPropertyDTO,
   ExtraPropertyValue,
+  GroupFileRankUpdate,
 } from './vendor/allusion/api/extraProperty.ts';
 
 export type { TagPaletteDTO } from './vendor/allusion/api/tagPalette.ts';
