@@ -119,4 +119,10 @@ export class SecondConnection {
       .get(tagId) as { name: string } | undefined;
     return row?.name;
   }
+
+  replaceFileTag(fileId: string, fromTagId: string, toTagId: string): void {
+    this.#sqlite
+      .prepare('UPDATE file_tags SET tag_id = ? WHERE file_id = ? AND tag_id = ?')
+      .run(toTagId, fileId, fromTagId);
+  }
 }

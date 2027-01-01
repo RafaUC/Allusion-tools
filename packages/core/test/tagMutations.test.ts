@@ -477,13 +477,27 @@ test('assigns and removes explicit file tags and recounts hierarchy, implication
       .orderBy('tagId')
       .execute();
     assert.deepEqual(assigned, [{ fileId: 'file-1', tagId: 'tag-child' }]);
+    const fileTagCounts = async (
+      activeAdapter: BackendAdapter,
+    ): Promise<Record<string, number>> => {
+      const rows = await activeAdapter.database
+        .selectFrom('files')
+        .select(['id', 'tagCount'])
+        .orderBy('id')
+        .execute();
+      return Object.fromEntries(rows.map((row) => [row.id, row.tagCount]));
+    };
+    assert.deepEqual(await fileTagCounts(adapter), { 'file-1': 1, 'file-2': 0 });
 
     await adapter.assignTagToFiles('tag-parent', ['file-2']);
     assert.equal(notifications, 2);
+    assert.deepEqual(await fileTagCounts(adapter), { 'file-1': 1, 'file-2': 1 });
     await adapter.removeTagFromFiles('tag-child', ['file-1']);
     assert.equal(notifications, 3);
+    assert.deepEqual(await fileTagCounts(adapter), { 'file-1': 0, 'file-2': 1 });
     await adapter.assignTagToFiles('tag-child', ['file-1']);
     assert.equal(notifications, 4);
+    assert.deepEqual(await fileTagCounts(adapter), { 'file-1': 1, 'file-2': 1 });
 
     await assert.rejects(
       adapter.assignTagToFiles('tag-child', ['missing-file']),
@@ -517,6 +531,7 @@ test('assigns and removes explicit file tags and recounts hierarchy, implication
 
     await adapter.removeTagFromFiles('tag-parent', ['file-2']);
     assert.equal(notifications, 6);
+    assert.deepEqual(await fileTagCounts(adapter), { 'file-1': 1, 'file-2': 0 });
     const dirtyOnly = await adapter.recountTags({ onlyDirty: true });
     assert.equal(dirtyOnly.updatedCount, 2);
     assert.deepEqual(

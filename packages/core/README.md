@@ -57,23 +57,28 @@ without dirty marking or notifications.
   `getTagsContext`, `getTagClosure`. Results are deterministic and bounded; name/alias
   collisions return every matching tag. All reads work in read-only mode.
 - **Diagnostics/files/domains:** `getDatabaseInfo`, `getDatabaseSchema`, `getLibraryStats`,
-  `optimizeDatabase`; `listFiles`, `getFile`, `updateFile`, `deleteFiles`, `setFileTags`;
-  `createExtraProperty`, `updateExtraProperty`, `deleteExtraProperties`,
+  `optimizeDatabase`; `listFiles`, `getFile`, `updateFile`, `deleteFiles`, `setFileTags`,
+  `refreshFileTagCounts`; `createExtraProperty`, `updateExtraProperty`, `deleteExtraProperties`,
   `setExtraPropertyValues`, `updateGroupFileRanks`; numeric Extra Properties may be marked with
-  `isGroup` on create/update, and rank changes support finite values, `null` removal and dry runs;
+  `isGroup` on create/update, and rank changes support finite values, `null` removal,
+  decimal collision handling (`collisionMode`) and dry runs;
   `createTagPalette`, `updateTagPalette`, `deleteTagPalettes`;
   `createSavedSearch`, `updateSavedSearch`, `deleteSavedSearches`; `setLocationTags`.
+  File DTOs expose `tagCount` (persisted explicit tag count), and file listing/filtering can
+  order or filter by `tagCount`.
 
 Mutations accept explicit IDs (no criteria/all-files selector); bulk `deleteFiles`,
-`setFileTags` and `setExtraPropertyValues` accept optional `dryRun`. Errors use grouped codes
-`config:`, `backend:`, `write:`, `read:` and `json:`.
+`setFileTags` and `setExtraPropertyValues` accept optional `dryRun`. `setFileTags` and
+`refreshFileTagCounts` reuse the vendored backend's persisted file tag count reaction. Errors use
+grouped codes `config:`, `backend:`, `write:`, `read:` and `json:`.
 
 ## Boundaries
 
 No raw SQL execution/authorizer, location-tree mutations, backups/restore or migrations:
-those belong to the Allusion app or are intentionally excluded. Core supports general operations
-on the 004 schema and recognizes the optional 005 file-group capability; group writes require both
-its migration marker and `extra_properties.is_group`. Tests use temporary SQLite fixtures only; the
-real Allusion database is never touched. Upstream provenance, seams and refresh steps are in
+those belong to the Allusion app or are intentionally excluded. Core requires the general
+000–006 schema (including 006's Extra Property cleanup and persisted `files.tag_count`) and
+recognizes the optional 005 file-group capability; group writes require both its migration
+marker and `extra_properties.is_group`. Tests use temporary SQLite fixtures only; the real
+Allusion database is never touched. Upstream provenance, seams and refresh steps are in
 `UPSTREAM.md`; `scripts/sync-upstream.mjs --check` verifies the 14 vendored files. Package metadata
 mirrors supported migrations/protocol versions.

@@ -5,6 +5,7 @@ import {
   normalizeExtraPropertyDTO,
   type ExtraPropertyDTO,
   type ExtraPropertyValue,
+  type GroupFileRankOptions,
   type GroupFileRankUpdate,
 } from '../../../vendor/allusion/api/extraProperty.ts';
 import { generateId, type ID } from '../../../vendor/allusion/api/id.ts';
@@ -47,6 +48,7 @@ export interface SetExtraPropertyValuesInput {
 export interface UpdateGroupFileRanksInput {
   groupId: ID;
   updates: readonly GroupFileRankUpdate[];
+  collisionMode?: GroupFileRankOptions['collisionMode'];
   dryRun?: boolean;
 }
 
@@ -94,9 +96,25 @@ export function normalizeUpdateGroupFileRanksInput(
     seenFileIds.add(fileId);
     updates.push({ fileId, rank });
   }
+  let collisionMode: GroupFileRankOptions['collisionMode'];
+  if (record.collisionMode !== undefined) {
+    if (record.collisionMode !== 'insert' && record.collisionMode !== 'preserve') {
+      throw commandError(
+        'write',
+        'invalid-input',
+        'collisionMode must be "insert" or "preserve"',
+      );
+    }
+    collisionMode = record.collisionMode;
+  }
   const dryRun =
     record.dryRun === undefined ? false : assertBoolean(record.dryRun, 'dryRun', 'write');
-  return { groupId, updates, dryRun };
+  return {
+    groupId,
+    updates,
+    dryRun,
+    ...(collisionMode === undefined ? {} : { collisionMode }),
+  };
 }
 
 async function upsertExtraProperty(
@@ -225,7 +243,7 @@ export async function updateGroupFileRanksInTransaction(
   trx: Kysely<AllusionDB_SQL>,
   input: UpdateGroupFileRanksInput & { updates: GroupFileRankUpdate[]; dryRun: boolean },
 ): Promise<UpdateGroupFileRanksResult> {
-  const { groupId, updates, dryRun } = input;
+  const { groupId, updates, dryRun, collisionMode } = input;
   if (!(await hasFileGroupCapability(trx))) {
     throw commandError('write', 'schema-missing', 'file-group migration is not applied');
   }
@@ -240,7 +258,11 @@ export async function updateGroupFileRanksInTransaction(
     trx,
     updates.map(({ fileId }) => fileId),
   );
-  await backend.updateGroupFileRanks(groupId, updates);
+  await backend.updateGroupFileRanks(
+    groupId,
+    updates,
+    collisionMode === undefined ? undefined : { collisionMode },
+  );
   return { dryRun, applied: !dryRun, updateCount: updates.length };
 }
 
@@ -326,13 +348,11 @@ export async function setExtraPropertyValuesInTransaction(
           epId: extraPropertyId,
           textValue,
           numberValue,
-          timestampValue: null,
         })
         .onConflict((oc) =>
           oc.columns(['fileId', 'epId']).doUpdateSet({
             textValue,
             numberValue,
-            timestampValue: null,
           }),
         )
         .executeTakeFirst();

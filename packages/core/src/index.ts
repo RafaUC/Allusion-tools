@@ -61,6 +61,7 @@ export type {
   FileTagDetail,
   FileUpdateInput,
   FileVirtualLocationTag,
+  RefreshFileTagCountsResult,
   SetFileTagsResult,
 } from './backend/commands/files/index.ts';
 export type {

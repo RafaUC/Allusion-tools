@@ -207,12 +207,18 @@ test('read tools expose core results through MCP', async () => {
     const files = await callTool(protocol, 'list_files', { fileIds: ['file-a'] });
     const fileList = files.value as {
       total: number;
-      files: Array<{ id: string; tags: string[] }>;
+      files: Array<{ id: string; tags: string[]; tagCount: number }>;
     };
     assert.equal(fileList.total, 1);
     assert.equal(fileList.files[0]?.id, 'file-a');
     assert.ok(fileList.files[0]?.tags.includes('tag-nature'));
     assert.ok(fileList.files[0]?.tags.includes('loc-1'));
+    assert.equal(fileList.files[0]?.tagCount, 1);
+    const sortedFiles = await callTool(protocol, 'list_files', {
+      orderBy: 'tagCount',
+      order: 'desc',
+    });
+    assert.equal((sortedFiles.value as { total: number }).total, 1);
 
     const criteriaFiles = await callTool(protocol, 'list_files', {
       criteria: {
@@ -323,6 +329,14 @@ test('tag mutation tools enforce core invariants and support dry runs', async ()
       (file.value as { tagDetails: Array<{ id: string }> }).tagDetails.map((tag) => tag.id),
       ['tag-extra'],
     );
+    assert.equal((file.value as { file: { tagCount: number } }).file.tagCount, 1);
+    const refreshedCounts = await callTool(protocol, 'refresh_file_tag_counts', {
+      fileIds: ['file-a'],
+    });
+    assert.deepEqual(refreshedCounts.value, {
+      fileIds: ['file-a'],
+      updatedCount: 1,
+    });
 
     await callTool(protocol, 'create_tag', { id: 'tag-merge', name: 'Merge Me' });
     const merged = await callTool(protocol, 'merge_tags', {
@@ -456,9 +470,16 @@ test('domain mutation tools cover properties, palettes, searches, files and loca
       dryRun: true,
     });
     assert.equal((dryRunRanks.value as { applied: boolean }).applied, false);
+    const invalidCollision = await callTool(protocol, 'update_group_file_ranks', {
+      groupId: 'ep-group',
+      updates: [{ fileId: 'file-a', rank: 3 }],
+      collisionMode: 'invalid',
+    });
+    assert.equal(invalidCollision.isError, true);
     const appliedRanks = await callTool(protocol, 'update_group_file_ranks', {
       groupId: 'ep-group',
       updates: [{ fileId: 'file-a', rank: 3 }, { fileId: 'file-b', rank: 1.5 }],
+      collisionMode: 'insert',
     });
     assert.deepEqual(appliedRanks.value, {
       dryRun: false,

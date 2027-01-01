@@ -44,6 +44,28 @@ export interface SetFileTagsResult {
   dirtyTagIds: ID[];
 }
 
+export interface RefreshFileTagCountsResult {
+  fileIds: ID[];
+  updatedCount: number;
+}
+
+export async function refreshFileTagCountsInTransaction(
+  backend: Backend,
+  trx: Kysely<AllusionDB_SQL>,
+  fileIdsInput: readonly ID[],
+): Promise<RefreshFileTagCountsResult> {
+  const fileIds = assertIdList(fileIdsInput, 'fileIds', 'write', {
+    allowEmpty: true,
+    dedupe: true,
+  });
+  if (fileIds.length === 0) {
+    return { fileIds, updatedCount: 0 };
+  }
+  await assertFilesExist(trx, fileIds);
+  await backend.refreshFileTagCounts(fileIds);
+  return { fileIds, updatedCount: fileIds.length };
+}
+
 function dryRunOption(options: unknown): boolean {
   if (options === undefined) {
     return false;
@@ -122,6 +144,7 @@ export async function deleteFilesInTransaction(
 }
 
 export async function setFileTagsInTransaction(
+  backend: Backend,
   trx: Kysely<AllusionDB_SQL>,
   fileIdsInput: readonly ID[],
   tagIdsInput: readonly ID[],
@@ -162,6 +185,7 @@ export async function setFileTagsInTransaction(
     }
     await trx.insertInto('fileTags').values(values).execute();
   }
+  await backend.refreshFileTagCounts(fileIds);
   const seedIds = Array.from(new Set([...oldTagIds, ...tagIds]));
   const dirtyTagIds = await markRelatedTagsDirty(trx, seedIds);
   return {

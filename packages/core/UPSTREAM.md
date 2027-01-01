@@ -1,9 +1,9 @@
 # Upstream Allusion Baseline
 
 - Repository: `https://github.com/RafaUC/Allusion`
-- Branch: `feature/file-groups`
-- Commit: `f1fa631ddaeed158a00d00879d6c8b51c747398a` (`f1fa631d`)
-- Upstream app version: `1.14.0-ruc`
+- Branch: `master`
+- Commit: `ef6db88566c8f4bc77fae57138b5fd3c4c9ddcaa` (`ef6db88`)
+- Upstream app version: `1.15.0-ruc`
 
 Generated files live under `packages/core/src/vendor/allusion/`. The upstream `src/` prefix is
 removed, so `src/api/*` lands in `api/` and `src/backend/*` lands in `backend/`.
@@ -37,15 +37,19 @@ without nested transactions, duplicate gate checks or duplicate notifications, a
 compatibility, write-grant refusal and legacy-override write-gate behavior.
 
 Later adaptations belong in new or edited manifest entries and fragments so
-`sync-upstream:check` keeps detecting drift; do not edit vendored files by hand. See
+`sync:upstream:check` keeps detecting drift; do not edit vendored files by hand. See
 `scripts/upstream-patches/README.md` for manifest actions and fragments.
 
 ## Schema Compatibility
 
 The app owns and runs all migrations. Core requires migrations `000_initial` through
-`004_write_grant` for general compatibility, recognizes `005_extra_property_groups` as an optional
-capability, and permits group operations only when both the app migration marker and
-`extra_properties.is_group` column are present. Core never applies or repairs migrations.
+`006_ep_values_cleanup_and_file_tag_count` for general compatibility; `005_extra_property_groups`
+remains an optional file-group capability that requires both its app migration marker and the
+`extra_properties.is_group` column. Migration 006 removes `ep_values.timestamp_value`, replaces
+the Extra Property value indexes with partial `(ep_id, value)` indexes and adds the persisted
+`files.tag_count` column backfilled from explicit `file_tags`. Core reads tags and Extra Property
+values per returned file page without preaggregate temp tables and keeps `files.tag_count`
+aligned through the vendored backend mutation reactions. Core never applies or repairs migrations.
 
 ## Refresh
 

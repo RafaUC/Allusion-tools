@@ -5,11 +5,6 @@
     this.#allowLegacyWrites = allow;
   }
 
-  /** Marks cached aggregates stale after a direct core write commits. */
-  markQueryDirty(): void {
-    this.#isQueryDirty = true;
-  }
-
   /** Reports a write refusal through the configured callback without throwing. */
   reportWriteRefusal(refusal: WriteRefusal): void {
     if (!this.#onWriteRefused) {

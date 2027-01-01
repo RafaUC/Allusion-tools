@@ -16,6 +16,7 @@ import type {
 } from '../src/index.ts';
 import { createAllusionFixture, type AllusionFixture } from './helpers/allusionFixture.ts';
 import { seedReadFixture } from './helpers/readFixture.ts';
+import { SecondConnection } from './helpers/secondConnection.ts';
 
 function fixtureConfig(fixture: AllusionFixture, readOnly = false): CoreConfig {
   return {
@@ -89,6 +90,7 @@ test('reads Allusion domain objects as typed DTOs with real Date values', async 
     assert.equal(firstFile.width, 1920);
     assert.equal(firstFile.height, 1080);
     assert.equal(firstFile.tagSorting, 'insertion');
+    assert.equal(firstFile.tagCount, 1);
     assert.deepEqual([...firstFile.tags].sort(), ['tag-birds', 'tag-nature']);
     assert.deepEqual(firstFile.extraProperties, { 'ep-camera': 'Canon', 'ep-rating': 5 });
     assert.deepEqual(files[1]?.extraProperties, { 'ep-rating': 3 });
@@ -266,6 +268,26 @@ test('reads work in read-only mode including file aggregate queries', async () =
     assert.equal((await adapter.readTagPalettes()).length, 2);
   } finally {
     await adapter?.close();
+    fixture.cleanup();
+  }
+});
+
+test('file reads resolve tags and extra properties per page from current rows', async () => {
+  const fixture = createAllusionFixture();
+  seedReadFixture(fixture);
+  const external = new SecondConnection(fixture.dbPath);
+  let adapter: BackendAdapter | undefined;
+  try {
+    adapter = await openBackendAdapter(fixtureConfig(fixture, true));
+    const before = await adapter.readFiles();
+    assert.deepEqual([...(before[0]?.tags ?? [])].sort(), ['tag-birds', 'tag-nature']);
+    external.replaceFileTag('file-1', 'tag-birds', 'tag-wallpapers');
+    const after = await adapter.readFiles();
+    assert.deepEqual([...(after[0]?.tags ?? [])].sort(), ['tag-nature', 'tag-wallpapers']);
+    assert.deepEqual(after[0]?.extraProperties, { 'ep-camera': 'Canon', 'ep-rating': 5 });
+  } finally {
+    await adapter?.close();
+    external.close();
     fixture.cleanup();
   }
 });

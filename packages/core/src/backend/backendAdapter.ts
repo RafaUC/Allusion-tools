@@ -53,6 +53,7 @@ import {
   deleteFilesInTransaction,
   getFileDetails,
   listFiles,
+  refreshFileTagCountsInTransaction,
   setFileTagsInTransaction,
   updateFileInTransaction,
   type DeleteFilesResult,
@@ -62,6 +63,7 @@ import {
   type FileListResult,
   type FileLookupInput,
   type FileUpdateInput,
+  type RefreshFileTagCountsResult,
   type SetFileTagsResult,
 } from './commands/files/index.ts';
 import { setLocationTagsInTransaction } from './commands/locations/index.ts';
@@ -465,7 +467,21 @@ export class BackendAdapter {
         count: ids.length,
         ...(dryRun ? { dryRun: true } : {}),
       },
-      (trx) => setFileTagsInTransaction(trx, fileIds, tagIds, options),
+      (trx) => setFileTagsInTransaction(this.backend, trx, fileIds, tagIds, options),
+    );
+  }
+
+  /** Recomputes persisted explicit tag counts for the given explicit files. */
+  async refreshFileTagCounts(fileIds: readonly ID[]): Promise<RefreshFileTagCountsResult> {
+    const ids = Array.isArray(fileIds) ? [...fileIds] : [];
+    return this.#runGuardedMutation(
+      {
+        operation: 'refreshFileTagCounts',
+        entity: 'files',
+        ids,
+        count: ids.length,
+      },
+      (trx) => refreshFileTagCountsInTransaction(this.backend, trx, ids),
     );
   }
 
@@ -636,7 +652,6 @@ export class BackendAdapter {
     const protocol = this.#requireProtocolAdapter();
     return protocol.withWriteSession({}, async () => {
       const result = await optimizeDatabase(this.backend.getDatabase(), options);
-      this.backend.markQueryDirty();
       this.#emitChange();
       return result;
     });

@@ -39,10 +39,10 @@
   },
   "allusion": {
     "upstreamRepository": "https://github.com/RafaUC/Allusion",
-    "upstreamBranch": "feature/file-groups",
-    "upstreamCommit": "f1fa631ddaeed158a00d00879d6c8b51c747398a",
+    "upstreamBranch": "master",
+    "upstreamCommit": "ef6db88566c8f4bc77fae57138b5fd3c4c9ddcaa",
     "supportedAppVersions": [
-      "1.14.0-ruc"
+      "1.15.0-ruc"
     ],
     "schemaMigrations": [
       "000_initial",
@@ -50,7 +50,8 @@
       "002_files_add_generated_directory_path",
       "003_tag_palettes",
       "004_write_grant",
-      "005_extra_property_groups"
+      "005_extra_property_groups",
+      "006_ep_values_cleanup_and_file_tag_count"
     ],
     "writeProtocolVersions": [
       1

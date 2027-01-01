@@ -1,4 +1,4 @@
-// Vendored from Allusion (feature/file-groups @ f1fa631). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
+// Vendored from Allusion (master @ ef6db88). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
 
 import {
   ConditionGroupDTO,
@@ -13,7 +13,7 @@ import { FileSearchDTO } from './file-search.ts';
 import { ID } from './id.ts';
 import { LocationDTO } from './location.ts';
 import { TagDTO } from './tag.ts';
-import { ExtraPropertyDTO, GroupFileRankUpdate } from './extraProperty.ts';
+import { ExtraPropertyDTO, GroupFileRankOptions, GroupFileRankUpdate } from './extraProperty.ts';
 import { BatchFetcher } from '../common/promise.ts';
 import { TagPaletteDTO } from './tagPalette.ts';
 
@@ -67,7 +67,11 @@ export interface DataStorage {
   saveLocation(location: LocationDTO): Promise<void>;
   saveSearch(search: FileSearchDTO): Promise<void>;
   saveExtraProperty(extraProperty: ExtraPropertyDTO): Promise<void>;
-  updateGroupFileRanks(groupId: ID, updates: GroupFileRankUpdate[]): Promise<void>;
+  updateGroupFileRanks(
+    groupId: ID,
+    updates: GroupFileRankUpdate[],
+    options?: GroupFileRankOptions,
+  ): Promise<void>;
   saveTagPalette(palette: TagPaletteDTO): Promise<void>;
   removeTags(tags: ID[]): Promise<void>;
   mergeTags(tagToBeRemoved: ID, tagToMergeWith: ID): Promise<void>;
@@ -79,6 +83,8 @@ export interface DataStorage {
   addTagsToFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void>;
   removeTagsFromFiles(tagIds: ID[], criteria?: ConditionGroupDTO<FileDTO>): Promise<void>;
   clearTagsFromFiles(criteria?: ConditionGroupDTO<FileDTO>): Promise<void>;
+  /** Recomputes and persists explicit tag counts for the given files. */
+  refreshFileTagCounts(fileIds: ID[]): Promise<void>;
   countFiles(
     options?: { files: boolean; untagged: boolean },
     criteria?: ConditionGroupDTO<FileDTO>,

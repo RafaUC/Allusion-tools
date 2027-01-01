@@ -76,7 +76,7 @@ test('reports compatible databases, read-only policy and closed adapters', async
   }
 });
 
-test('supports 004-era extra properties but refuses file-group operations', async () => {
+test('supports general operations without optional file-group capability', async () => {
   const fixture = createAllusionFixture({ migrations: REQUIRED_MIGRATIONS, fileGroups: false });
   let adapter: BackendAdapter | undefined;
   try {
@@ -137,6 +137,34 @@ test('supports 004-era extra properties but refuses file-group operations', asyn
   }
 });
 
+test('requires the 006 schema cleanup and file tag count migration', async () => {
+  const fixture = createAllusionFixture({
+    migrations: SUPPORTED_MIGRATIONS.filter(
+      (name) => name !== '006_ep_values_cleanup_and_file_tag_count',
+    ),
+  });
+  let adapter: BackendAdapter | undefined;
+  try {
+    adapter = await openBackendAdapter(fixtureConfig(fixture));
+    const report = await inspectDatabase(adapter);
+    assert.equal(report.status, 'invalid');
+    assert.deepEqual(report.migrations.missing, [
+      '006_ep_values_cleanup_and_file_tag_count',
+    ]);
+    assert.equal(report.canRead, true);
+    assert.equal(report.canWrite, false);
+    assert.deepEqual(report.reasons, ['schema-missing']);
+    await assert.rejects(adapter.openWriteSession(), /write: schema-missing/);
+    await assert.rejects(
+      adapter.refreshFileTagCounts(['missing-file']),
+      /write: schema-missing/,
+    );
+  } finally {
+    await adapter?.close();
+    fixture.cleanup();
+  }
+});
+
 test('classifies legacy databases and scopes the legacy write override', async () => {
   const fixture = createAllusionFixture({ writeGrant: false });
   let adapter: BackendAdapter | undefined;
@@ -148,7 +176,10 @@ test('classifies legacy databases and scopes the legacy write override', async (
     assert.equal(report.protocol.present, false);
     assert.equal(report.protocol.version, null);
     assert.equal(report.protocol.classification, 'legacy');
-    assert.deepEqual(report.migrations.missing, ['004_write_grant']);
+    assert.deepEqual(report.migrations.missing, [
+      '004_write_grant',
+      '006_ep_values_cleanup_and_file_tag_count',
+    ]);
     assert.equal(report.canRead, true);
     assert.equal(report.canWrite, false);
     assert.deepEqual(report.reasons, ['legacy-database']);

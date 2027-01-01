@@ -129,23 +129,30 @@ async function setupFiles(adapter: BackendAdapter): Promise<void> {
         epId: 'ep-camera',
         textValue: 'Canon',
         numberValue: null,
-        timestampValue: null,
       },
       {
         fileId: 'file-a',
         epId: 'ep-rating',
         textValue: null,
         numberValue: 5,
-        timestampValue: null,
       },
       {
         fileId: 'file-b',
         epId: 'ep-rating',
         textValue: null,
         numberValue: 3,
-        timestampValue: null,
       },
     ])
+    .execute();
+  await adapter.database
+    .updateTable('files')
+    .set({ tagCount: 2 })
+    .where('id', '=', 'file-a')
+    .execute();
+  await adapter.database
+    .updateTable('files')
+    .set({ tagCount: 1 })
+    .where('id', '=', 'file-b')
     .execute();
 }
 
@@ -179,6 +186,7 @@ test('reads database info, schema, stats and runs guarded maintenance', async ()
         '003_tag_palettes',
         '004_write_grant',
         '005_extra_property_groups',
+        '006_ep_values_cleanup_and_file_tag_count',
       ],
     );
     assert.equal(info.tableCounts.files, 3);
@@ -266,6 +274,9 @@ test('lists and reads files with selector filters, details and mutations', async
     );
     const fileA = defaultList.files.find((file) => file.id === 'file-a');
     assert.deepEqual(fileA?.tags, ['loc-photos', 'tag-blue', 'tag-red']);
+    assert.equal(fileA?.tagCount, 2);
+    assert.equal(defaultList.files.find((file) => file.id === 'file-b')?.tagCount, 1);
+    assert.equal(defaultList.files.find((file) => file.id === 'file-c')?.tagCount, 0);
     assert.deepEqual(fileA?.extraProperties, { 'ep-camera': 'Canon', 'ep-rating': 5 });
 
     const byIds = await adapter.listFiles({ fileIds: ['file-b', 'file-a'] });
@@ -369,6 +380,17 @@ test('lists and reads files with selector filters, details and mutations', async
     assert.deepEqual(paged.files.map((file) => file.id), ['file-a']);
     const ordered = await adapter.listFiles({ orderBy: 'size', order: 'desc' });
     assert.deepEqual(ordered.files.map((file) => file.id), ['file-a', 'file-b', 'file-c']);
+    const byTagCount = await adapter.listFiles({ orderBy: 'tagCount', order: 'desc' });
+    assert.deepEqual(byTagCount.files.map((file) => file.id), ['file-a', 'file-b', 'file-c']);
+    const tagCountCriteria = await adapter.listFiles({
+      criteria: {
+        conjunction: 'and',
+        children: [
+          { key: 'tagCount', operator: 'greaterThanOrEquals', value: 1, valueType: 'number' },
+        ],
+      },
+    });
+    assert.deepEqual(tagCountCriteria.files.map((file) => file.id), ['file-a', 'file-b']);
     const noExtra = await adapter.listFiles({
       fileIds: ['file-a'],
       includeExtraProperties: false,
@@ -445,6 +467,16 @@ test('lists and reads files with selector filters, details and mutations', async
     assert.deepEqual(afterApply, [
       { fileId: 'file-a', tagId: 'tag-blue' },
       { fileId: 'file-b', tagId: 'tag-blue' },
+    ]);
+    const countsAfterApply = await adapter.database
+      .selectFrom('files')
+      .select(['id', 'tagCount'])
+      .orderBy('id')
+      .execute();
+    assert.deepEqual(countsAfterApply, [
+      { id: 'file-a', tagCount: 1 },
+      { id: 'file-b', tagCount: 1 },
+      { id: 'file-c', tagCount: 0 },
     ]);
     await assert.rejects(
       adapter.setFileTags(['file-a'], [ROOT_TAG_ID]),
@@ -696,6 +728,14 @@ test('updates numeric file-group ranks atomically with dry-run and removal', asy
       }),
       /write: invalid-input/,
     );
+    await assert.rejects(
+      adapter.updateGroupFileRanks({
+        groupId: group.id,
+        updates: [{ fileId: 'file-a', rank: 1 }],
+        collisionMode: 'invalid' as never,
+      }),
+      /write: invalid-input/,
+    );
     assert.equal(notifications, 4);
 
     const initial = await adapter.updateGroupFileRanks({
@@ -753,6 +793,114 @@ test('updates numeric file-group ranks atomically with dry-run and removal', asy
       .execute();
     assert.deepEqual(remaining, [{ fileId: 'file-b', numberValue: 1 }]);
     assert.equal(notifications, 6);
+  } finally {
+    await adapter?.close();
+    fixture.cleanup();
+  }
+});
+
+test('recomputes persisted file tag counts for explicit files', async () => {
+  const fixture = createAllusionFixture();
+  let adapter: BackendAdapter | undefined;
+  try {
+    let notifications = 0;
+    adapter = await openBackendAdapter(fixtureConfig(fixture), {
+      notifyChange: () => {
+        notifications += 1;
+      },
+    });
+    await setupFiles(adapter);
+    notifications = 0;
+
+    await adapter.database
+      .insertInto('fileTags')
+      .values({ fileId: 'file-c', tagId: 'tag-blue' })
+      .execute();
+    const refreshed = await adapter.refreshFileTagCounts(['file-c']);
+    assert.deepEqual(refreshed, { fileIds: ['file-c'], updatedCount: 1 });
+    assert.equal(notifications, 1);
+    assert.equal(
+      (await adapter.listFiles({ fileIds: ['file-c'] })).files[0]?.tagCount,
+      1,
+    );
+    await assert.rejects(
+      adapter.refreshFileTagCounts(['missing-file']),
+      /write: file-not-found/,
+    );
+    assert.equal(notifications, 1);
+    await assert.rejects(
+      adapter.refreshFileTagCounts(['']),
+      /write: invalid-input/,
+    );
+  } finally {
+    await adapter?.close();
+    fixture.cleanup();
+  }
+});
+
+test('resolves decimal file-group rank collisions with collisionMode', async () => {
+  const fixture = createAllusionFixture();
+  let adapter: BackendAdapter | undefined;
+  try {
+    adapter = await openBackendAdapter(fixtureConfig(fixture));
+    await setupFiles(adapter);
+    await adapter.createExtraProperty({
+      id: 'ep-decimal-group',
+      name: 'Decimal Group',
+      type: 'number',
+      isGroup: true,
+    });
+    await adapter.updateGroupFileRanks({
+      groupId: 'ep-decimal-group',
+      updates: [
+        { fileId: 'file-a', rank: 0.5 },
+        { fileId: 'file-b', rank: 2.5 },
+      ],
+    });
+    await adapter.updateGroupFileRanks({
+      groupId: 'ep-decimal-group',
+      updates: [{ fileId: 'file-c', rank: 2.5 }],
+      collisionMode: 'preserve',
+    });
+    const preserved = await adapter.database
+      .selectFrom('epValues')
+      .select(['fileId', 'numberValue'])
+      .where('epId', '=', 'ep-decimal-group')
+      .orderBy('fileId')
+      .execute();
+    assert.deepEqual(preserved, [
+      { fileId: 'file-a', numberValue: 0.5 },
+      { fileId: 'file-b', numberValue: 3 },
+      { fileId: 'file-c', numberValue: 2.5 },
+    ]);
+
+    await adapter.updateGroupFileRanks({
+      groupId: 'ep-decimal-group',
+      updates: [
+        { fileId: 'file-b', rank: null },
+        { fileId: 'file-c', rank: null },
+      ],
+    });
+    await adapter.updateGroupFileRanks({
+      groupId: 'ep-decimal-group',
+      updates: [{ fileId: 'file-b', rank: 2.5 }],
+    });
+    await adapter.updateGroupFileRanks({
+      groupId: 'ep-decimal-group',
+      updates: [{ fileId: 'file-c', rank: 2.5 }],
+      collisionMode: 'insert',
+    });
+    const inserted = await adapter.database
+      .selectFrom('epValues')
+      .select(['fileId', 'numberValue'])
+      .where('epId', '=', 'ep-decimal-group')
+      .orderBy('fileId')
+      .execute();
+    assert.deepEqual(inserted, [
+      { fileId: 'file-a', numberValue: 0.5 },
+      { fileId: 'file-b', numberValue: 2.5 },
+      { fileId: 'file-c', numberValue: 1.5 },
+    ]);
   } finally {
     await adapter?.close();
     fixture.cleanup();

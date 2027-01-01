@@ -10,7 +10,6 @@
     const previousDb = this.#db;
     const previousProtocol = this.#protocol;
     const previousNotifyChange = this.#notifyChange;
-    const previousQueryDirty = this.#isQueryDirty;
     const proxy = new Proxy(trx, {
       get(target, prop) {
         if (prop === 'transaction') {
@@ -32,6 +31,5 @@
       this.#db = previousDb;
       this.#protocol = previousProtocol;
       this.#notifyChange = previousNotifyChange;
-      this.#isQueryDirty = previousQueryDirty;
     }
   }

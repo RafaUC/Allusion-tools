@@ -48,6 +48,7 @@ const CORE_SCHEMA_SQL = `
     relative_path TEXT NOT NULL,
     absolute_path TEXT NOT NULL UNIQUE,
     tag_sorting TEXT NOT NULL,
+    tag_count INTEGER NOT NULL DEFAULT 0,
     date_added INTEGER NOT NULL,
     date_modified INTEGER NOT NULL,
     date_modified_os INTEGER NOT NULL,
@@ -112,11 +113,14 @@ const CORE_SCHEMA_SQL = `
     ep_id TEXT NOT NULL,
     text_value TEXT,
     number_value REAL,
-    timestamp_value INTEGER,
     PRIMARY KEY (file_id, ep_id),
     FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE,
     FOREIGN KEY (ep_id) REFERENCES extra_properties(id) ON DELETE CASCADE
   );
+  CREATE INDEX idx_ep_values_ep_text ON ep_values(ep_id, text_value)
+    WHERE text_value IS NOT NULL;
+  CREATE INDEX idx_ep_values_ep_number ON ep_values(ep_id, number_value)
+    WHERE number_value IS NOT NULL;
   CREATE TABLE saved_searches (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
@@ -408,7 +412,7 @@ export function createAllusionFixture(options: AllusionFixtureOptions = {}): All
     const migrations =
       options.migrations ??
       (options.writeGrant === false
-        ? REQUIRED_MIGRATIONS.slice(0, -1)
+        ? (['000_initial', '001_migrateJSON', '002_files_add_generated_directory_path', '003_tag_palettes'] as const)
         : SUPPORTED_MIGRATIONS);
     if (options.coreSchema !== false) {
       sqlite.exec(CORE_SCHEMA_SQL);

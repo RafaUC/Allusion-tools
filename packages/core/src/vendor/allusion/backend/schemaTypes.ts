@@ -1,4 +1,4 @@
-// Vendored from Allusion (feature/file-groups @ f1fa631). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
+// Vendored from Allusion (master @ ef6db88). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
 
 /**
  * In this file we define the types that Kysely will use to provide typing and build SQL queries.
@@ -118,6 +118,8 @@ export type Files = {
   relativePath: string;
   absolutePath: string;
   tagSorting: FILE_TAGS_SORTING_TYPE;
+  /** Number of explicitly assigned tags (excludes virtual location tags). */
+  tagCount: ColumnType<number, number | undefined, number>;
   dateAdded: ColumnType<DateAsNumber, DateAsNumber, never>;
   dateModified: DateAsNumber;
   dateModifiedOs: DateAsNumber;
@@ -152,8 +154,8 @@ export type EpValues = {
   fileId: ID; //pk fk
   epId: ID; //pk fk
   textValue: string | null;
+  /** Numeric value; timestamps are stored as epoch numbers in this column. */
   numberValue: number | null;
-  timestampValue: DateAsNumber | null;
 };
 
 /// SAVED SEARCHES ///

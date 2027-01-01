@@ -30,6 +30,7 @@ const EXPECTED_BINDINGS: ReadonlyArray<readonly [string, string]> = [
   ['assign_tag_to_files', 'assignTagToFiles'],
   ['remove_tag_from_files', 'removeTagFromFiles'],
   ['set_file_tags', 'setFileTags'],
+  ['refresh_file_tag_counts', 'refreshFileTagCounts'],
   ['recount_tags', 'recountTags'],
   ['apply_tag_plan', 'applyTagPlan'],
   ['update_file', 'updateFile'],
@@ -59,7 +60,7 @@ test('registers the complete core-native tool catalog', () => {
     tools.map((tool) => [tool.name, tool.adapterMethod]),
     EXPECTED_BINDINGS,
   );
-  assert.equal(tools.length, 41);
+  assert.equal(tools.length, 42);
   assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length);
 
   const adapterPrototype = BackendAdapter.prototype as unknown as Record<string, unknown>;
@@ -155,6 +156,20 @@ test('representative schemas require the core input fields', () => {
   const rankProperties = byName.get('update_group_file_ranks')?.inputSchema
     .properties as Record<string, unknown>;
   assert.ok('dryRun' in rankProperties);
+  assert.deepEqual(rankProperties.collisionMode, {
+    type: 'string',
+    enum: ['insert', 'preserve'],
+    description:
+      'Decimal rank collision handling: insert dropped files before existing members or preserve explicit ranks.',
+  });
+  assert.deepEqual(byName.get('refresh_file_tag_counts')?.inputSchema.required, ['fileIds']);
+  const listFilesProperties = byName.get('list_files')?.inputSchema.properties as Record<
+    string,
+    unknown
+  >;
+  assert.ok(
+    (listFilesProperties.orderBy as { enum: string[] }).enum.includes('tagCount'),
+  );
   const updatesSchema = rankProperties.updates as {
     items: { properties: Record<string, unknown>; required: string[] };
   };

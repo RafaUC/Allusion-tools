@@ -533,7 +533,6 @@ export class WriteProtocolAdapter {
     }
 
     if (options.dryRun !== true) {
-      this.#backend.markQueryDirty();
       if (options.notify !== false) {
         this.#emitChange();
       }

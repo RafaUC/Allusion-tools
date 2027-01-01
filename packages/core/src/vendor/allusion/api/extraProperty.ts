@@ -1,4 +1,4 @@
-// Vendored from Allusion (feature/file-groups @ f1fa631). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
+// Vendored from Allusion (master @ ef6db88). GPL-3.0-only. Do not edit directly; see packages/core/UPSTREAM.md.
 
 import { ID } from './id.ts';
 
@@ -17,6 +17,11 @@ export type ExtraProperties = { [id: ID]: ExtraPropertyValue };
 export type GroupFileRankUpdate = {
   fileId: ID;
   rank: number | null; // null indicates removal of the rank for this file within the group
+};
+
+export type GroupFileRankOptions = {
+  /** Insert dropped files before existing members, or preserve an explicitly entered rank. */
+  collisionMode?: 'insert' | 'preserve';
 };
 
 // ToDo: Add an "exifTag" property to specify the corresponding EXIF tag each custom ExtraProperty targets.

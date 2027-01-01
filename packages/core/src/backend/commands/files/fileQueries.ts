@@ -22,6 +22,7 @@ export type FileOrderField =
   | 'absolutePath'
   | 'directoryPath'
   | 'tagSorting'
+  | 'tagCount'
   | 'name'
   | 'extension'
   | 'size'
@@ -94,6 +95,7 @@ const ORDER_COLUMNS: Record<Exclude<FileOrderField, 'random'>, string> = {
   absolutePath: 'files.absolute_path',
   directoryPath: 'files.directory_path',
   tagSorting: 'files.tag_sorting',
+  tagCount: 'files.tag_count',
   name: 'files.name',
   extension: 'files.extension',
   size: 'files.size',
@@ -135,7 +137,7 @@ async function mapFileRowsToDtos(
           .execute(),
     db
       .selectFrom('epValues')
-      .select(['fileId', 'epId', 'textValue', 'numberValue', 'timestampValue'])
+      .select(['fileId', 'epId', 'textValue', 'numberValue'])
       .where('fileId', 'in', fileIds)
       .orderBy('fileId')
       .orderBy('epId')
@@ -162,8 +164,8 @@ async function mapFileRowsToDtos(
   }
   const extraPropertiesByFile = new Map<ID, ExtraProperties>();
   for (const row of epRows) {
-    const value = row.textValue ?? row.numberValue ?? row.timestampValue;
-    if (value === null || value === undefined) {
+    const value = row.textValue ?? row.numberValue;
+    if (value === null) {
       continue;
     }
     let properties = extraPropertiesByFile.get(row.fileId);
@@ -187,6 +189,7 @@ async function mapFileRowsToDtos(
       absolutePath: row.absolutePath,
       tags: Array.from(tags).sort(),
       tagSorting: row.tagSorting,
+      tagCount: row.tagCount,
       extraProperties: extraPropertiesByFile.get(row.id) ?? {},
       dateAdded: new Date(row.dateAdded),
       dateModified: new Date(row.dateModified),
@@ -390,7 +393,6 @@ export async function getFileDetails(
         'extraProperties.type as type',
         'epValues.textValue as textValue',
         'epValues.numberValue as numberValue',
-        'epValues.timestampValue as timestampValue',
       ])
       .where('epValues.fileId', '=', row.id)
       .orderBy(sql`extra_properties.name COLLATE NOCASE`)
@@ -407,8 +409,7 @@ export async function getFileDetails(
       id: property.id,
       name: property.name,
       type: property.type,
-      value:
-        property.textValue ?? property.numberValue ?? property.timestampValue ?? null,
+      value: property.textValue ?? property.numberValue ?? null,
     })),
   };
 }

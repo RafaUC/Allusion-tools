@@ -11,13 +11,22 @@ export const REQUIRED_MIGRATIONS = [
   '002_files_add_generated_directory_path',
   '003_tag_palettes',
   '004_write_grant',
+  '006_ep_values_cleanup_and_file_tag_count',
 ] as const;
 
 /** Migrations that enable optional database features. */
 export const OPTIONAL_MIGRATIONS = ['005_extra_property_groups'] as const;
 
 /** Migrations known to this Allusion-tools version, including optional capabilities. */
-export const SUPPORTED_MIGRATIONS = [...REQUIRED_MIGRATIONS, ...OPTIONAL_MIGRATIONS] as const;
+export const SUPPORTED_MIGRATIONS = [
+  '000_initial',
+  '001_migrateJSON',
+  '002_files_add_generated_directory_path',
+  '003_tag_palettes',
+  '004_write_grant',
+  '005_extra_property_groups',
+  '006_ep_values_cleanup_and_file_tag_count',
+] as const;
 
 /** Write protocol version supported by this package. */
 export const SUPPORTED_PROTOCOL_VERSION = 1;

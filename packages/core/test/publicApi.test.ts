@@ -71,6 +71,7 @@ const EXPECTED_ADAPTER_METHODS = [
   'updateFile',
   'deleteFiles',
   'setFileTags',
+  'refreshFileTagCounts',
   'createExtraProperty',
   'updateExtraProperty',
   'deleteExtraProperties',

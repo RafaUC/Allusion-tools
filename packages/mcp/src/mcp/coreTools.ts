@@ -110,6 +110,7 @@ const FILE_ORDER_FIELDS = [
   'absolutePath',
   'directoryPath',
   'tagSorting',
+  'tagCount',
   'name',
   'extension',
   'size',
@@ -489,6 +490,21 @@ export function createCoreToolDefinitions(adapter: BackendAdapter): CoreToolDefi
         ),
     ),
     coreTool(
+      'refreshFileTagCounts',
+      'refresh_file_tag_counts',
+      'Recompute persisted explicit tag counts for explicit files.',
+      objectSchema(
+        {
+          fileIds: { ...ID_LIST_SCHEMA, description: 'Explicit file IDs.' },
+        },
+        ['fileIds'],
+      ),
+      async (args) =>
+        serializeForJson(
+          await adapter.refreshFileTagCounts(input<ID[]>(args.fileIds)),
+        ),
+    ),
+    coreTool(
       'recountTags',
       'recount_tags',
       'Recompute cached tag file counts and clear dirty flags.',
@@ -667,7 +683,7 @@ export function createCoreToolDefinitions(adapter: BackendAdapter): CoreToolDefi
     coreTool(
       'updateGroupFileRanks',
       'update_group_file_ranks',
-      'Update or remove ranks for explicit files in a numeric Extra Property group.',
+      'Update or remove ranks for explicit files in a numeric Extra Property group, with decimal collision handling.',
       objectSchema(
         {
           groupId: ID_SCHEMA,
@@ -683,6 +699,12 @@ export function createCoreToolDefinitions(adapter: BackendAdapter): CoreToolDefi
               },
               ['fileId', 'rank'],
             ),
+          },
+          collisionMode: {
+            type: 'string',
+            enum: ['insert', 'preserve'],
+            description:
+              'Decimal rank collision handling: insert dropped files before existing members or preserve explicit ranks.',
           },
           dryRun: { type: 'boolean', description: 'Validate and roll back instead of committing.' },
         },

@@ -61,6 +61,7 @@ const NUMBER_COLUMNS: Record<string, string> = {
   size: 'files.size',
   width: 'files.width',
   height: 'files.height',
+  tagCount: 'files.tag_count',
 };
 
 const DATE_COLUMNS: Record<string, string> = {

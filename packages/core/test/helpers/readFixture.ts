@@ -126,10 +126,10 @@ export function seedReadFixture(fixture: AllusionFixture): void {
 
       const insertFile = sqlite.prepare(`
         INSERT INTO files (
-          id, ino, location_id, relative_path, absolute_path, tag_sorting,
+          id, ino, location_id, relative_path, absolute_path, tag_sorting, tag_count,
           date_added, date_modified, date_modified_os, date_last_indexed,
           name, extension, size, width, height, date_created
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       insertFile.run(
         'file-1',
@@ -138,6 +138,7 @@ export function seedReadFixture(fixture: AllusionFixture): void {
         'img10.jpg',
         '/photos/img10.jpg',
         'insertion',
+        1,
         at('2024-02-01T10:00:00.000Z'),
         at('2024-02-02T10:00:00.000Z'),
         at('2024-02-03T10:00:00.000Z'),
@@ -156,6 +157,7 @@ export function seedReadFixture(fixture: AllusionFixture): void {
         'img2.jpg',
         '/photos/img2.jpg',
         'hierarchy',
+        1,
         at('2024-03-01T10:00:00.000Z'),
         at('2024-03-02T10:00:00.000Z'),
         at('2024-03-03T10:00:00.000Z'),
@@ -191,12 +193,12 @@ export function seedReadFixture(fixture: AllusionFixture): void {
       );
 
       const insertEpValue = sqlite.prepare(`
-        INSERT INTO ep_values (file_id, ep_id, text_value, number_value, timestamp_value)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO ep_values (file_id, ep_id, text_value, number_value)
+        VALUES (?, ?, ?, ?)
       `);
-      insertEpValue.run('file-1', 'ep-camera', 'Canon', null, null);
-      insertEpValue.run('file-1', 'ep-rating', null, 5, null);
-      insertEpValue.run('file-2', 'ep-rating', null, 3, null);
+      insertEpValue.run('file-1', 'ep-camera', 'Canon', null);
+      insertEpValue.run('file-1', 'ep-rating', null, 5);
+      insertEpValue.run('file-2', 'ep-rating', null, 3);
 
       const insertLocationTag = sqlite.prepare(
         'INSERT INTO location_tags (node_id, tag_id) VALUES (?, ?)',

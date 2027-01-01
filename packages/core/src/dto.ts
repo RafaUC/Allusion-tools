@@ -26,6 +26,7 @@ export type {
   ExtraProperties,
   ExtraPropertyDTO,
   ExtraPropertyValue,
+  GroupFileRankOptions,
   GroupFileRankUpdate,
 } from './vendor/allusion/api/extraProperty.ts';
 

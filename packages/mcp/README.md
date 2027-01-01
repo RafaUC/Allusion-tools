@@ -78,17 +78,20 @@ Read tools: `get_database_info`, `get_database_schema`, `get_library_stats`, `li
 `list_extra_properties`, `list_tag_palettes`, `list_saved_searches`.
 
 Mutation tools: `create_tag`, `update_tag`, `move_tag`, `delete_tag`, `merge_tags`,
-`assign_tag_to_files`, `remove_tag_from_files`, `set_file_tags`, `recount_tags`,
-`apply_tag_plan`, `update_file`, `delete_files`, `create_extra_property`,
+`assign_tag_to_files`, `remove_tag_from_files`, `set_file_tags`, `refresh_file_tag_counts`,
+`recount_tags`, `apply_tag_plan`, `update_file`, `delete_files`, `create_extra_property`,
 `update_extra_property`, `delete_extra_properties`, `set_extra_property_values`,
 `update_group_file_ranks`, `create_tag_palette`, `update_tag_palette`, `delete_tag_palettes`,
 `create_saved_search`, `update_saved_search`, `delete_saved_searches`, `set_location_tags`,
 `optimize_database`.
 
-Extra-property create/update accepts optional `isGroup`; only numeric properties are normalized as
-groups. `update_group_file_ranks` takes explicit `{ fileId, rank }` updates, where `null` removes a
-file from the group; `dryRun` validates and rolls back. Group-only operations require the app-owned
-`005_extra_property_groups` migration and are refused on 004-era databases.
+File results expose the persisted explicit `tagCount`, `list_files` can order or filter by it,
+and `refresh_file_tag_counts` recomputes it for explicit files. Extra-property create/update
+accepts optional `isGroup`; only numeric properties are normalized as groups.
+`update_group_file_ranks` takes explicit `{ fileId, rank }` updates, where `null` removes a
+file from the group, supports `collisionMode` (`insert` or `preserve`) for decimal rank
+collisions, and `dryRun` validates and rolls back. Group-only operations require the app-owned
+`005_extra_property_groups` migration and are refused when that capability is unavailable.
 
 ## Boundaries and Safety
 
