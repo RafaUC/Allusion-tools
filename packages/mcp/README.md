@@ -3,6 +3,12 @@
 Private MCP stdio server exposing `@allusion-tools/core` to agents. Node 22+ and pnpm 12.23.x
 are required. The package is not published to npm or any registry.
 
+## Compatibility
+
+Compatible with Allusion app `1.15.0-ruc` (upstream `master` at `ef6db88`) through
+`@allusion-tools/core`, including migration `006_ep_values_cleanup_and_file_tag_count` and
+persisted file tag counts.
+
 ## Scripts
 
 - `pnpm --filter @allusion-tools/mcp build` -> `dist/`.

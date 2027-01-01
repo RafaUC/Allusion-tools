@@ -3,6 +3,14 @@
 Private internal library for the Allusion tools workspace (`mcp`, `tagging-service`).
 It is not published to npm or any registry. Node 22+ and pnpm 12.23.x are required.
 
+## Compatibility
+
+Compatible with Allusion app `1.15.0-ruc` (upstream `master` at `ef6db88`). Core requires
+migrations `000_initial` through `006_ep_values_cleanup_and_file_tag_count`, recognizes
+`005_extra_property_groups` as an optional file-group capability, and supports write protocol v1.
+Databases with missing required migrations fail closed for writes; unknown migrations classify as
+newer and remain read-only.
+
 ## Scripts
 
 - `build` → `dist/`; `typecheck` → source + tests; `test` → temporary SQLite databases and temp build.
